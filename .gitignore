@@ -2,6 +2,8 @@ __pycache__/
 .venv
 /venv/
 
+.env
+
 reports/
 
 vuln-api/coverage.xml
