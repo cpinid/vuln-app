@@ -7,11 +7,6 @@ RUN npm ci --ignore-scripts
 # Copiamos el código fuente
 COPY . .
 
-# Definimos que esperamos una variable llamada VITE_API_URL
-ARG VITE_API_URL
-# La convertimos en variable de entorno para que Vite la vea durante el build
-ENV VITE_API_URL=$VITE_API_URL
-
 RUN npm run build
 # ------------------------------
 

@@ -18,7 +18,6 @@ Antes de comenzar, asegúrate de tener instalado lo siguiente en tu servidor:
 El proyecto utiliza un archivo `.env` en la raíz para gestionar las variables de entorno de los contenedores. Antes de ejecutar el proyecto, revisa y modifica las credenciales por defecto por motivos de seguridad:
 
 ```env
-VITE_API_URL=/api
 POSTGRES_DB=vulnerabilidades_db
 POSTGRES_USER=admin
 POSTGRES_PASSWORD=adminpassword

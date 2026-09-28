@@ -7,7 +7,6 @@ export default ({ mode }) => {
   process.env = { ...process.env, ...loadEnv(mode, "../") };
 
   const backendServer = process.env.VITE_BACKEND_SERVER;
-  const apiUrl = process.env.VITE_API_URL;
 
   return defineConfig({
     plugins: [vue()],
