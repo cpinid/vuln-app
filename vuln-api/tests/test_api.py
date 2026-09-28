@@ -106,7 +106,7 @@ def test_sync_vulnerabilities_unauthorized(client, db_session):
     assert response.status_code == 401
 
 
-@patch("app.main.fetch_all_vulns")
+@patch("app.routers.connections.fetch_all_vulns")
 def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
     from app.auth import hash_password
     test_user = User(username="admin", password_hash=hash_password("admin"), is_active=True)
@@ -142,9 +142,7 @@ def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
     assert len(get_res.json()) == 1
     vuln_item = get_res.json()[0]
     assert vuln_item["cve_id"] == "CVE-2023-1234"
-    # new requirement: response should include origin connection name
     assert vuln_item.get("connection_name") == "test"
-    # Verifica que first_seen y last_seen existen y son iguales al crear
     assert vuln_item["first_seen"] is not None
     assert vuln_item["last_seen"] is not None
     assert vuln_item["first_seen"] == vuln_item["last_seen"]
@@ -268,30 +266,28 @@ def test_list_connections_empty(client, db_session):
     assert res.json() == []
 
 
-@patch("app.main.test_connection", return_value=True)
+@patch("app.routers.connections.test_connection", return_value=True)
 def test_create_connection(mock_test, client, db_session, monkeypatch):
-    monkeypatch.setattr("app.main.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
-    # the endpoint should automatically verify the Wazuh connection
+    monkeypatch.setattr("app.routers.connections.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
     payload = {"name": "prod", "indexer_url": "https://wazuh.local:9200",
                "wazuh_user": "admin", "wazuh_password": "secret"}
     res = client.post("/wazuh-connections", json=payload, headers=_get_headers(client))
     assert res.status_code == 201
-    # verify that test_connection was called with provided credentials
     mock_test.assert_called_once_with(payload["indexer_url"], payload["wazuh_user"], payload["wazuh_password"])
 
 
 def test_create_connection_duplicate_name(client, db_session, monkeypatch):
-    monkeypatch.setattr("app.main.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
+    monkeypatch.setattr("app.routers.connections.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
     headers = _get_headers(client)
     payload = {"name": "dup", "indexer_url": "https://wazuh.local:9200", "wazuh_user": "u", "wazuh_password": "p"}
     client.post("/wazuh-connections", json=payload, headers=headers)
     assert client.post("/wazuh-connections", json=payload, headers=headers).status_code == 400
 
-@patch("app.main.test_connection", return_value=False)
+@patch("app.routers.connections.test_connection", return_value=False)
 def test_create_connection_fails_when_unreachable(mock_test, client, db_session, monkeypatch):
-    monkeypatch.setattr("app.main.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
+    monkeypatch.setattr("app.routers.connections.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
     payload = {"name": "bad", "indexer_url": "https://wazuh.local:9200", "wazuh_user": "u", "wazuh_password": "p"}
     res = client.post("/wazuh-connections", json=payload, headers=_get_headers(client))
@@ -301,7 +297,7 @@ def test_create_connection_fails_when_unreachable(mock_test, client, db_session,
 
 
 def test_update_connection(client, db_session, monkeypatch):
-    monkeypatch.setattr("app.main.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
+    monkeypatch.setattr("app.routers.connections.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
     conn = _create_connection(db_session)
     res = client.put(f"/wazuh-connections/{conn.id}",
@@ -330,7 +326,7 @@ def test_delete_nonexistent_connection(client, db_session):
     assert client.delete("/wazuh-connections/9999", headers=_get_headers(client)).status_code == 404
 
 
-@patch("app.main.test_connection", return_value=True)
+@patch("app.routers.connections.test_connection", return_value=True)
 def test_test_connection_ok(mock_test, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
@@ -338,7 +334,7 @@ def test_test_connection_ok(mock_test, client, db_session):
     assert res.json()["ok"] is True
 
 
-@patch("app.main.test_connection", return_value=False)
+@patch("app.routers.connections.test_connection", return_value=False)
 def test_test_connection_fail(mock_test, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
@@ -353,7 +349,7 @@ def test_test_nonexistent_connection(client, db_session):
 
 # sync per conn
 
-@patch("app.main.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.connections.fetch_all_vulns", return_value=MOCK_VULN)
 def test_sync_connection_success(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
@@ -377,7 +373,7 @@ def test_sync_nonexistent_connection(client, db_session):
 
 # sync all
 
-@patch("app.main.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.vulns.fetch_all_vulns", return_value=MOCK_VULN)
 def test_sync_all_success(mock_fetch, client, db_session):
     _create_user(db_session)
     _create_connection(db_session, name="conn-1")
@@ -387,7 +383,7 @@ def test_sync_all_success(mock_fetch, client, db_session):
     assert all(r["ok"] for r in res.json())
 
 
-@patch("app.main.fetch_all_vulns", side_effect=Exception("unreachable"))
+@patch("app.routers.vulns.fetch_all_vulns", side_effect=Exception("unreachable"))
 def test_sync_all_partial_failure(mock_fetch, client, db_session):
     _create_user(db_session)
     _create_connection(db_session)
@@ -416,7 +412,7 @@ def test_list_vulns_unauthenticated(client):
     assert client.get("/vulns").status_code == 401
 
 
-@patch("app.main.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.connections.fetch_all_vulns", return_value=MOCK_VULN)
 def test_list_vulns_limit_zero(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
@@ -424,9 +420,8 @@ def test_list_vulns_limit_zero(mock_fetch, client, db_session):
     assert client.get("/vulns?limit=0", headers=_get_headers(client)).json() == []
 
 
-@patch("app.main.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.connections.fetch_all_vulns", return_value=MOCK_VULN)
 def test_list_vulns_shows_connection_name(mock_fetch, client, db_session):
-    # newly added test ensures connection_name field is returned
     _create_user(db_session)
     conn = _create_connection(db_session, name="myconn")
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=_get_headers(client))
@@ -437,7 +432,7 @@ def test_list_vulns_shows_connection_name(mock_fetch, client, db_session):
 
 # fetch vulns
 
-@patch("app.main.fetch_all_vulns")
+@patch("app.routers.connections.fetch_all_vulns")
 def test_new_vuln_creates_detected_history(mock_fetch, client, db_session):
     mock_fetch.return_value = _raw_vuln()
     _create_user(db_session)
@@ -447,7 +442,7 @@ def test_new_vuln_creates_detected_history(mock_fetch, client, db_session):
     assert "DETECTED" in actions
 
 
-@patch("app.main.fetch_all_vulns")
+@patch("app.routers.connections.fetch_all_vulns")
 def test_resolved_vuln_gets_reopened(mock_fetch, client, db_session):
     mock_fetch.return_value = _raw_vuln()
     _create_user(db_session)
@@ -462,13 +457,12 @@ def test_resolved_vuln_gets_reopened(mock_fetch, client, db_session):
     assert vuln.status == "ACTIVE"
     actions = [h.action for h in db_session.query(VulnerabilityHistory).all()]
     assert "REOPENED" in actions
-    # Verifica que last_seen se actualiza pero first_seen no cambia
     assert vuln.first_seen is not None
     assert vuln.last_seen is not None
     assert vuln.last_seen >= vuln.first_seen
 
 
-@patch("app.main.fetch_all_vulns")
+@patch("app.routers.connections.fetch_all_vulns")
 def test_vuln_resolved_when_absent_from_payload(mock_fetch, client, db_session):
     mock_fetch.return_value = _raw_vuln()
     _create_user(db_session)
@@ -481,7 +475,7 @@ def test_vuln_resolved_when_absent_from_payload(mock_fetch, client, db_session):
     assert vuln.status == "RESOLVED"
 
 
-@patch("app.main.fetch_all_vulns")
+@patch("app.routers.connections.fetch_all_vulns")
 def test_severity_change_logged_in_history(mock_fetch, client, db_session):
     mock_fetch.return_value = _raw_vuln(severity="Low")
     _create_user(db_session)
@@ -494,7 +488,7 @@ def test_severity_change_logged_in_history(mock_fetch, client, db_session):
     assert "SEVERITY_CHANGED" in actions
 
 
-@patch("app.main.fetch_all_vulns")
+@patch("app.routers.connections.fetch_all_vulns")
 def test_vuln_without_cve_id_is_skipped(mock_fetch, client, db_session):
     mock_fetch.return_value = [{
         "agent": {"id": "001", "name": "host-1"},
