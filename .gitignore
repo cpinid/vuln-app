@@ -11,3 +11,6 @@ frontend/coverage/
 frontend/node_modules/
 certbot/*
 .idea/
+
+nginx/ssl/nginx-selfsigned.key
+nginx/ssl/nginx-selfsigned.crt
