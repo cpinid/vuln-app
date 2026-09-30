@@ -14,3 +14,7 @@ certbot/*
 
 nginx/ssl/nginx-selfsigned.key
 nginx/ssl/nginx-selfsigned.crt
+certs_db/nginx-selfsigned.crt
+certs_db/nginx-selfsigned.key
+
+docker-compose.yml
