@@ -66,3 +66,8 @@ En entorno de producción con dominio, Docker Compose levantará los siguientes 
 2. **api:** Backend construido desde la carpeta `./vuln-api`, con un *healthcheck* configurado que espera a que la base de datos esté lista antes de iniciar.
 3. **frontend:** Servidor Nginx que expone los puertos 80 y 443, construido desde `./frontend`. Tiene montados los volúmenes para leer los certificados de Let's Encrypt.
 4. **certbot** (Solo Opción 2): Contenedor encargado de gestionar las renovaciones futuras de SSL.
+
+## Inicializar base de datos de prueba (EN desarrollo)
+  - Una vez que estes corriendo la apliacion, si quieres puedes insertar algunos datos de prueba en la base de datos (Tipicamente, algun tipo de usuario)
+  - Para ello, puedes modificar un archivo seed.sql (para pruebas, por el momento se mantiene) donde debes definir si quieres crear alguna tabla o modificarla y agregar los valores de las tuplas
+  - Una vez hecho, para ejectuarlo simplemente utiliza en la carpeta raiz del proyecto instanciado: docker compose exec -T db-api psql -U admin -d vulnerabilidades_db < db-init/seed.sql 
