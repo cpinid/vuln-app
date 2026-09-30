@@ -5,29 +5,28 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-# Definimos los argumentos de conexión por defecto
-connect_args = {}
-
-# SI NO ES SQLITE, añadimos el SSL 
+# Se verifica el database_url, si no está definido, se lanza un error crítico.
 if not DATABASE_URL:
     raise RuntimeError("ERROR CRITICO, no se ha definido una URL para la base de datos.")
 
-else:
+# Definimos los argumentos de conexión por defecto
+connect_args = {}
+if DATABASE_URL.startswith("postgresql"):
     connect_args["sslmode"] = "require"
-    
-    engine = create_engine(
-        DATABASE_URL, 
-        connect_args=connect_args
-    )
 
-    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+#Crea el motor, y verifica si es que connect_args tiene argumentos, si no, se pasa None para que sea default
+engine = create_engine(
+    DATABASE_URL, 
+    connect_args=connect_args if connect_args else None
+)
 
-    Base = declarative_base()
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-    def get_db():
-        db = SessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
+Base = declarative_base()
 
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
