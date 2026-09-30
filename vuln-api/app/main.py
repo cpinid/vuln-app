@@ -5,6 +5,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.db import Base, engine, SessionLocal
 from app.models import User
 from app.auth import hash_password
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from app.limiter import limiter
 
 # Importar routers
 from app.routers import auth, users, connections, vulns
@@ -32,6 +36,10 @@ app = FastAPI(
     root_path="/api",
     lifespan=lifespan
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

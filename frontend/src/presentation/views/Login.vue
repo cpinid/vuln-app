@@ -89,7 +89,10 @@ const handleLogin = async () => {
     }
 
   } catch (err) {
-    if (err.response && err.response.data.detail) {
+    if (err.response && err.response.status === 429) {
+      error.value = 'Demasiados intentos de inicio de sesión. Por favor, inténtalo de nuevo más tarde.'
+    } 
+    else if (err.response && err.response.data.detail) {
       error.value = err.response.data.detail
     } else {
       error.value = 'Ha ocurrido un error al conectar con el servidor.'

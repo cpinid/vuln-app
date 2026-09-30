@@ -6,12 +6,12 @@
   <div v-else class="app-layout fade-in">
     <!-- Sidebar -->
     <aside class="sidebar">
-      <div class="sidebar-brand">
+      <a href="#" @click.prevent="handleNavClick('/dashboard')" class="sidebar-brand">
         <div class="logo-box">
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
         </div>
         <span>VulnSync</span>
-      </div>
+      </a>
 
       <nav class="sidebar-nav">
         <div class="nav-section">MENU PRINCIPAL</div>
@@ -166,6 +166,13 @@ const logout = () => {
   font-weight: 700;
   color: var(--text-main);
   border-bottom: 1px solid var(--border);
+  text-decoration: none;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.sidebar-brand:hover {
+  color: var(--primary);
 }
 
 .logo-box {

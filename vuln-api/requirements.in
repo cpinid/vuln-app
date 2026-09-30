@@ -1,0 +1,15 @@
+bcrypt
+fastapi
+httpx
+passlib[bcrypt]
+psycopg[binary]
+pytest
+pytest-cov
+python-dotenv
+python-jose[cryptography]
+python-multipart
+requests
+sqlalchemy
+uvicorn
+slowapi
+

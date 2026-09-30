@@ -1,5 +1,6 @@
+# app/routers/auth.py
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request # <-- Importar Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.db import get_db
@@ -8,10 +9,17 @@ from app.schemas import ChangePasswordRequest
 from app.services import validate_strong_password
 from app.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_password
 
+from app.limiter import limiter # <-- Importar el limitador
+
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 @router.post("/login")
-def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+@limiter.limit("5/minute") 
+def login(
+    request: Request,
+    form_data: OAuth2PasswordRequestForm = Depends(), 
+    db: Session = Depends(get_db)
+):
     user = authenticate_user(db, form_data.username, form_data.password)
     if not user:
         raise HTTPException(status_code=400, detail="Usuario o contraseña incorrectos")
