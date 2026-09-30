@@ -8,6 +8,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.main import app
 from app.db import Base, get_db
+from app.limiter import limiter
+
+limiter.enabled = False
 
 # Base de datos de prueba en memoria (SQLite)
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
