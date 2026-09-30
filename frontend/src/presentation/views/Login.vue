@@ -81,7 +81,7 @@ const handleLogin = async () => {
     if (user.is_default_password) {
       sessionStorage.setItem(
         'force_password_message',
-        'Por seguridad, debe cambiar tu contraseña inmediatamente antes de continuar. Todas las demás rutas se están bloqueadas hasta que cambies tu contraseña.'
+        'Por seguridad, debes cambiar tu contraseña inmediatamente antes de continuar. Todas las demás rutas están bloqueadas hasta que cambies tu contraseña.'
       )
       router.push('/change-password') // aqui tendrá bloqueado lo de+
     } else {

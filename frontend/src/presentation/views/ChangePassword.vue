@@ -20,6 +20,7 @@
     </div>
 
     <form @submit.prevent="handleChangePassword" class="mt-4">
+      <!-- Contraseña Actual -->
       <div class="form-group">
         <label class="form-label">Contraseña Actual</label>
         <div class="input-icon">
@@ -32,6 +33,7 @@
         </div>
       </div>
       
+      <!-- Nueva Contraseña -->
       <div class="form-group">
         <label class="form-label">Nueva Contraseña</label>
         <div class="input-icon">
@@ -42,8 +44,18 @@
             <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
           </button>
         </div>
+        
+        <!-- Checklist interactivo de seguridad -->
+        <ul class="password-rules" v-if="newPassword">
+          <li v-for="(rule, index) in passwordRules" :key="index" :class="{ 'met': rule.met }">
+            <svg v-if="rule.met" class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <svg v-else class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle></svg>
+            {{ rule.text }}
+          </li>
+        </ul>
       </div>
 
+      <!-- Confirmar Nueva Contraseña -->
       <div class="form-group">
         <label class="form-label">Confirmar Nueva Contraseña</label>
         <div class="input-icon">
@@ -56,6 +68,7 @@
         </div>
       </div>
 
+      <!-- Alertas de Error/Éxito -->
       <div v-if="error" class="alert alert-danger fade-in">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
         {{ error }}
@@ -65,7 +78,8 @@
         {{ success }}
       </div>
 
-      <button type="submit" class="btn btn-primary" :disabled="loading" style="margin-top: 1rem;">
+      <!-- Botón Submit (se desactiva si no cumple los requisitos) -->
+      <button type="submit" class="btn btn-primary" :disabled="loading || (newPassword && !isPasswordValid)" style="margin-top: 1rem;">
         <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
         <span v-else>Guardar Cambios</span>
       </button>
@@ -74,7 +88,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted} from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import authService from '../../application/services/authService'
 
@@ -91,6 +105,23 @@ const showOldPassword = ref(false)
 const showNewPassword = ref(false)
 const showConfirmPassword = ref(false)
 
+// Validaciones reactivas de la contraseña
+const passwordRules = computed(() => {
+  const p = newPassword.value
+  return [
+    { text: 'Mínimo 8 caracteres', met: p.length >= 8 },
+    { text: 'Al menos una letra mayúscula', met: /[A-Z]/.test(p) },
+    { text: 'Al menos una letra minúscula', met: /[a-z]/.test(p) },
+    { text: 'Al menos un número', met: /\d/.test(p) },
+    { text: 'Al menos un carácter especial (!@#$%^&*...)', met: /[!@#$%^&*(),.?":{}|<>_\-]/.test(p) }
+  ]
+})
+
+// Evalúa si todas las reglas se cumplen
+const isPasswordValid = computed(() => {
+  return passwordRules.value.every(rule => rule.met)
+})
+
 onMounted(() => {
   const msg = sessionStorage.getItem('force_password_message')
   if (msg) {
@@ -103,6 +134,12 @@ const handleChangePassword = async () => {
   error.value = ''
   success.value = ''
   
+  // Validación estricta en frontend antes de enviar
+  if (!isPasswordValid.value) {
+    error.value = 'La contraseña no es suficientemente robusta. Revisa los requisitos marcados.'
+    return
+  }
+
   if (newPassword.value !== confirmPassword.value) {
     error.value = 'Las contraseñas no coinciden.'
     return
@@ -222,5 +259,32 @@ const handleChangePassword = async () => {
   color: var(--success);
   background-color: var(--success-bg);
   border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+
+.password-rules {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0 0;
+  font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.password-rules li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+  transition: color 0.2s ease;
+}
+
+.password-rules li.met {
+  color: var(--success);
+}
+
+.password-rules li .status-icon {
+  flex-shrink: 0;
 }
 </style>
