@@ -17,7 +17,7 @@ if DATABASE_URL.startswith("postgresql"):
 #Crea el motor, y verifica si es que connect_args tiene argumentos, si no, se pasa None para que sea default
 engine = create_engine(
     DATABASE_URL, 
-    connect_args=connect_args if connect_args else None
+    connect_args=connect_args
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
