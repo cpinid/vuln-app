@@ -5,7 +5,7 @@
 # ==========================================
 PROJECT_DIR=$(pwd)
 CRON_MARKER="# VULN_APP_CERTBOT_RENEWAL"
-DB_CERT_DEST="$HOME/certs_db"
+DB_CERT_DEST="./certs_db"
 # El comando entra a la carpeta del proyecto, intenta renovar, y si tiene éxito, recarga Nginx
 CRON_CMD="0 3 * * * cd \"$PROJECT_DIR\" && docker compose run --rm certbot renew --quiet && docker exec frontend nginx -s reload"
 
@@ -38,7 +38,7 @@ if [ "$OPCION" == "1" ]; then
     mkdir -p "$DB_CERT_DEST"
     cp ./nginx/ssl/nginx-selfsigned.crt "$DB_CERT_DEST/"
     cp ./nginx/ssl/nginx-selfsigned.key "$DB_CERT_DEST/"
-    
+
     # Aplicar dueño 999 (usuario postgres) y permisos restrictivos 600
     sudo chown 999:999 "$DB_CERT_DEST/nginx-selfsigned.key" "$DB_CERT_DEST/nginx-selfsigned.crt"
     sudo chmod 600 "$DB_CERT_DEST/nginx-selfsigned.key"
@@ -70,7 +70,7 @@ elif [ "$OPCION" == "2" ]; then
     sed -i "s/{{DOMAIN}}/$DOMINIO/g" frontend/nginx.conf
 
     echo "[+] Solicitando certificado oficial a Let's Encrypt para $DOMINIO..."
-    
+
     if docker run --rm -p 80:80 \
         -v "$(pwd)/certbot/conf:/etc/letsencrypt" \
         certbot/certbot certonly --standalone \
@@ -78,7 +78,7 @@ elif [ "$OPCION" == "2" ]; then
         --non-interactive \
         --agree-tos \
         -m "$EMAIL"; then
-        
+
         echo -e "\n[+] Certificados obtenidos correctamente. Levantando la aplicación..."
         docker compose up -d --build
 

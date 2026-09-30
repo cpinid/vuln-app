@@ -5,54 +5,145 @@ on:
     branches: [ main ]
   pull_request:
     types: [opened, synchronize, reopened]
+  workflow_dispatch:
 
 jobs:
-  test-and-sonar:
-    name: Test, Coverage and Sonar Analysis
+  backend:
+    name: Backend tests (pytest)
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+            python-version: '3.12'
 
-      - name: Prepare virtualenv and install dependencies
+      - name: Install dependencies
         working-directory: ./vuln-api
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip
           .venv/bin/pip install -r requirements.txt
+          .venv/bin/pip install pytest pytest-cov
 
-      - name: Run tests (pytest) and generate coverage reports
+      - name: Run tests + coverage
         working-directory: ./vuln-api
         run: |
-          . .venv/bin/activate
-          .venv/bin/pip install pytest pytest-cov
+          mkdir -p junit
           .venv/bin/python -m pytest tests/ --junitxml=junit/test-results.xml --cov=app --cov-report=xml:coverage.xml --cov-report=html -q
 
-      - name: List coverage file
-        run: |
-          echo "coverage file: vuln-api/coverage.xml"
-          ls -l vuln-api/coverage.xml || true
 
-      - name: Upload coverage artifact
+      - name: Upload backend coverage
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-xml
+          name: backend-coverage
           path: vuln-api/coverage.xml
 
+  frontend:
+    name: Frontend tests (vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: SonarQube Scan & Quality Gate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Run test + coverage
+        working-directory: ./frontend
+        run: npm run test:coverage
+
+      - name: Upload frontend coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/lcov.info
+
+  sonar:
+    name: SonarQube Scan & Quality Gate
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-coverage
+          path: vuln-api
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+
+      - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@v8.2.2
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+#
+#   test-and-sonar:
+#     name: Test, Coverage and Sonar Analysis
+#     runs-on: ubuntu-latest
+#     permissions:
+#       contents: read
+#       id-token: write
+#
+#     steps:
+#       - name: Checkout code
+#         uses: actions/checkout@v4
+#         with:
+#           fetch-depth: 0
+#
+#       - name: Set up Python
+#         uses: actions/setup-python@v4
+#         with:
+#           python-version: '3.x'
+#
+#       - name: Prepare virtualenv and install dependencies
+#         working-directory: ./vuln-api
+#         run: |
+#           python -m venv .venv
+#           .venv/bin/pip install --upgrade pip
+#           .venv/bin/pip install -r requirements.txt
+#
+#       - name: Run tests (pytest) and generate coverage reports
+#         working-directory: ./vuln-api
+#         run: |
+#           . .venv/bin/activate
+#           .venv/bin/pip install pytest pytest-cov
+#           .venv/bin/python -m pytest tests/ --junitxml=junit/test-results.xml --cov=app --cov-report=xml:coverage.xml --cov-report=html -q
+#
+#       - name: List coverage file
+#         run: |
+#           echo "coverage file: vuln-api/coverage.xml"
+#           ls -l vuln-api/coverage.xml || true
+#
+#       - name: Upload coverage artifact
+#         uses: actions/upload-artifact@v4
+#         with:
+#           name: coverage-xml
+#           path: vuln-api/coverage.xml
+#
+#
+#       - name: SonarQube Scan & Quality Gate
+#         uses: SonarSource/sonarqube-scan-action@v8.2.2
+#         env:
+#           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+#           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}

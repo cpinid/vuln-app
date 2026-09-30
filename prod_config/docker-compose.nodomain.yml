@@ -8,12 +8,12 @@ services:
     volumes:
       - postgres_api_data:/var/lib/postgresql/data
       # Montamos los certificados generados (ajusta la ruta si es necesario)
-      - ${HOME}/certs_db/nginx-selfsigned.crt:/var/lib/postgresql/nginx-selfsigned.crt:ro
-      - ${HOME}/certs_db/nginx-selfsigned.key:/var/lib/postgresql/nginx-selfsigned.key:ro
+      - ./certs_db/nginx-selfsigned.crt:/var/lib/postgresql/nginx-selfsigned.crt:ro
+      - ./certs_db/nginx-selfsigned.key:/var/lib/postgresql/nginx-selfsigned.key:ro
     networks:
       - app-network
     # Habilitamos SSL mediante flags de configuración
-    command: 
+    command:
       - "postgres"
       - "-c"
       - "ssl=on"
@@ -28,7 +28,7 @@ services:
       timeout: 5s
       retries: 5
 
-  api:  
+  api:
     build: ./vuln-api
     container_name: api
     environment:
