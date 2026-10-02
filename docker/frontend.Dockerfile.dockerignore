@@ -1,0 +1,13 @@
+.env
+.gitignore
+docker-compose.yml
+example.env
+iniciar_app.sh
+README.md
+sonar-project.properties
+.github
+db-init
+dev-tools
+docker
+prod_config
+vuln-api

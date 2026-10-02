@@ -1,11 +1,10 @@
 FROM node:24-alpine AS build
 WORKDIR /app
 
-COPY package*.json ./
+COPY frontend/package*.json ./
 RUN npm ci --ignore-scripts
 
-# Copiamos el código fuente
-COPY . .
+COPY frontend .
 
 RUN npm run build
 # ------------------------------
