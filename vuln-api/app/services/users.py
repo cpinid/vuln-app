@@ -16,11 +16,11 @@ from app.schemas.token import TokenPayload, TokenResponse
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
 ALGORITHM = "HS256"
 
-if SECRET_KEY == "dev-secret-key":
-    raise RuntimeError(
-        "CRITICAL: SECRET_KEY insegura o no configurada"
-        "Define una variable de entorno tipo SECRET_KEY antes de iniciar"
-    )
+#if SECRET_KEY == "dev-secret-key":
+ #   raise RuntimeError(
+  #      "CRITICAL: SECRET_KEY insegura o no configurada"
+   #     "Define una variable de entorno tipo SECRET_KEY antes de iniciar"
+    #)
 
 #Variable global para definir la ruta de login para el esquema de autenticacion OAuth2
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")

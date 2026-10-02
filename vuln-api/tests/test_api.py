@@ -1,6 +1,7 @@
 import pytest
 import os
 os.environ["ENCRYPTION_KEY"] = "V3pXU0Y1ZzV3S09SclpIbmVyeXpZREp3Y0p6S2pYUTQ="
+os.environ["SECRET_KEY"] = "supersecret"
 from unittest.mock import patch
 from app.models import User, WazuhConnection, WazuhVulnerability, VulnerabilityHistory
 from app.services.auth import hash_password

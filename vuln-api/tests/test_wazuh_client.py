@@ -1,10 +1,10 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from app import wazuh_client
+from app.services import wazuh
 import requests
 
 def test_get_auth_header():
-    headers = wazuh_client.get_auth_header("user", "password")
+    headers = wazuh.get_auth_header("user", "password")
     assert "Authorization" in headers
     assert headers["Authorization"].startswith("Basic ")
     assert headers["Content-Type"] == "application/json"
@@ -34,7 +34,7 @@ def test_fetch_all_vulns_success(mock_delete, mock_post):
     mock_post.side_effect = [mock_post_page1, mock_post_page2, mock_post_page3]
 
     # Al ser un generador (yield), lo convertimos a lista
-    batches = list(wazuh_client.fetch_all_vulns("http://localhost", "user", "pass"))
+    batches = list(wazuh.fetch_all_vulns("http://localhost", "user", "pass"))
     
     # Aplanamos los lotes (batches) para verificar el resultado final
     results = [item for batch in batches for item in batch]
@@ -56,7 +56,7 @@ def test_fetch_all_vulns_delete_exception(mock_delete, mock_post):
     mock_delete.side_effect = Exception("Delete failed")
 
     # Evaluamos el generador
-    batches = list(wazuh_client.fetch_all_vulns("http://localhost", "user", "pass"))
+    batches = list(wazuh.fetch_all_vulns("http://localhost", "user", "pass"))
     results = [item for batch in batches for item in batch]
     
     assert len(results) == 0
@@ -69,7 +69,7 @@ def test_fetch_all_vulns_post_exception(mock_post):
 
     with pytest.raises(requests.exceptions.HTTPError):
         # Even with yield, the exception should raise when evaluated
-        list(wazuh_client.fetch_all_vulns("http://localhost", "user", "pass"))
+        list(wazuh.fetch_all_vulns("http://localhost", "user", "pass"))
 
 @patch("app.wazuh_client.requests.get")
 def test_test_connection_success(mock_get):
@@ -78,7 +78,7 @@ def test_test_connection_success(mock_get):
     mock_resp.text = "OK"
     mock_get.return_value = mock_resp
 
-    result = wazuh_client.test_connection("http://localhost", "user", "pass")
+    result = wazuh.test_connection("http://localhost", "user", "pass")
     assert result is True
 
 @patch("app.wazuh_client.requests.get")
@@ -88,12 +88,12 @@ def test_test_connection_failure(mock_get):
     mock_resp.text = "Unauthorized"
     mock_get.return_value = mock_resp
 
-    result = wazuh_client.test_connection("http://localhost", "user", "pass")
+    result = wazuh.test_connection("http://localhost", "user", "pass")
     assert result is False
 
 @patch("app.wazuh_client.requests.get")
 def test_test_connection_exception(mock_get):
     mock_get.side_effect = requests.exceptions.ConnectionError("Connection Refused")
     
-    result = wazuh_client.test_connection("http://localhost", "user", "pass")
+    result = wazuh.test_connection("http://localhost", "user", "pass")
     assert result is False
