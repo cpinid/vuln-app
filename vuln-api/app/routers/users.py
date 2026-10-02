@@ -2,57 +2,34 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
-from app.schemas import NewUserRequest
-from app.auth import get_current_user, hash_password
+from app.schemas.user import NewUserRequest, UserResponse
+from app.services.auth import get_current_user, hash_password, verificarRol
+from app.services.users import create_user, getAllUsers, deleteUser
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
-@router.get("/me")
+@router.get("/me", response_model=UserResponse)
 def get_user_me(current_user: User = Depends(get_current_user)):
-    return {
-        "id": current_user.id,
-        "username": current_user.username,
-        "is_active": current_user.is_active,
-        "is_default_password": current_user.is_default_password,
-    }
+    return current_user
 
-@router.post("")
-def create_user(
-    request: NewUserRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    existing = db.query(User).filter(User.username == request.username).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="El nombre de usuario ya esta ocupado. Elige otro.")
+@router.post("/gestion/crearUsuario")
+def create_user(request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not verificarRol(current_user, "admin"):
+        raise HTTPException(status_code=403, detail="No tienes permisos para crear usuarios")
+    else:
+        return create_user(request, db)
 
-    new_user = User(
-        username=request.username, 
-        password_hash=hash_password(request.password),
-        is_default_password=True,
-    )
-    db.add(new_user)
-    db.commit()
-    return {"message": "Usuario creado"}
-
-@router.get("")
+@router.get("/gestion/listarUsuarios", response_model=list[UserResponse])
 def list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    users = db.query(User).all()
-    return [{"id": u.id, "username": u.username} for u in users]
+    users = getAllUsers(db)
+    return [users]
 
-@router.delete("/{user_id}")
-def delete_user(
-    user_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+@router.delete("/gestion/eliminarUsuario/{user_id}")
+def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user.id == user_id:
         raise HTTPException(status_code=400, detail="No puedes eliminarte a ti mismo")
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return deleteUser(user_id, db)
 
-    db.delete(user)
-    db.commit()
-    return {"message": "Usuario eliminado"}
+#@router.put("/gestion/actualizarUsuario/{user_id}")
+#def update_user(user_id: int, request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):

@@ -5,26 +5,25 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
-from app.schemas import ChangePasswordRequest
-from app.services import validate_strong_password
-from app.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_password
+from app.schemas.user import ChangePasswordRequest
+from app.services.security import validate_strong_password
+from app.services.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_password
 
 from app.limiter import limiter # <-- Importar el limitador
+from app.schemas.token import TokenResponse, TokenPayload
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
-@router.post("/login")
+@router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute") 
-def login(
-    request: Request,
-    form_data: OAuth2PasswordRequestForm = Depends(), 
-    db: Session = Depends(get_db)
-):
+
+def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     user = authenticate_user(db, form_data.username, form_data.password)
     if not user:
         raise HTTPException(status_code=400, detail="Usuario o contraseña incorrectos")
-    access_token = create_access_token(data={"sub": user.username})
-    return {"access_token": access_token, "token_type": "bearer"}
+    payload = TokenPayload(sub=str(user.id), role=user.role)
+    tokenResponse = create_access_token(payload)
+    return tokenResponse
 
 @router.post("/change-password")
 def change_password(

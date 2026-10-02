@@ -5,11 +5,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 from app.db import get_db
 from app.models import User, WazuhConnection
-from app.schemas import WazuhConnectionRequest
-from app.auth import get_current_user
+from app.schemas.wazuh import WazuhConnectionRequest
+from app.services.auth import get_current_user
 from app.crypto import encrypt, decrypt
 from app.wazuh_client import fetch_all_vulns, test_connection
-from app.services import process_wazuh_vulnerabilities
+from app.services.wazuh import process_wazuh_vulnerabilities
 
 router = APIRouter(prefix="/wazuh-connections", tags=["Connections"])
 
