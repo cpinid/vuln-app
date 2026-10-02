@@ -87,7 +87,7 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: ./vuln-api
+          file: ./vuln-api/Dockerfile
           push: true
           tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-back:latest
 
