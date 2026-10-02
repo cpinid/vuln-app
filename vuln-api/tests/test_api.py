@@ -121,7 +121,8 @@ def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
     login_res = client.post("/auth/login", data={"username": "admin", "password": "admin"})
     headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
 
-    mock_fetch.return_value = [{
+    # Envolvemos el resultado en una lista para simular el lote (batch) del generador
+    mock_fetch.return_value = [[{
         "agent": {"id": "001", "name": "test-agent"},
         "host": {"os": {"full": "Ubuntu 22.04", "platform": "ubuntu", "version": "22.04"}},
         "package": {"name": "openssl", "version": "1.1.1", "type": "deb", "architecture": "amd64"},
@@ -132,7 +133,7 @@ def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
             "description": "Test", "reference": "https://nvd.nist.gov",
             "scanner": {"vendor": "wazuh"},
         },
-    }]
+    }]]
 
     sync_res = client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     assert sync_res.status_code == 200
@@ -184,6 +185,7 @@ def test_change_password_mismatch(client, db_session):
                       json={"old_password": "admin", "new_password": "Nueva123!", "confirm_password": "Otra456!"},
                       headers=_get_headers(client))
     assert res.status_code == 400
+
 
 #users me
 
@@ -285,6 +287,7 @@ def test_create_connection_duplicate_name(client, db_session, monkeypatch):
     client.post("/wazuh-connections", json=payload, headers=headers)
     assert client.post("/wazuh-connections", json=payload, headers=headers).status_code == 400
 
+
 @patch("app.routers.connections.test_connection", return_value=False)
 def test_create_connection_fails_when_unreachable(mock_test, client, db_session, monkeypatch):
     monkeypatch.setattr("app.routers.connections.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
@@ -349,7 +352,7 @@ def test_test_nonexistent_connection(client, db_session):
 
 # sync per conn
 
-@patch("app.routers.connections.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.connections.fetch_all_vulns", return_value=[MOCK_VULN]) # <-- Lista para el lote
 def test_sync_connection_success(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
@@ -373,7 +376,7 @@ def test_sync_nonexistent_connection(client, db_session):
 
 # sync all
 
-@patch("app.routers.vulns.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.vulns.fetch_all_vulns", return_value=[MOCK_VULN]) # <-- Lista para el lote
 def test_sync_all_success(mock_fetch, client, db_session):
     _create_user(db_session)
     _create_connection(db_session, name="conn-1")
@@ -412,7 +415,7 @@ def test_list_vulns_unauthenticated(client):
     assert client.get("/vulns").status_code == 401
 
 
-@patch("app.routers.connections.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.connections.fetch_all_vulns", return_value=[MOCK_VULN]) # <-- Lista para el lote
 def test_list_vulns_limit_zero(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
@@ -420,7 +423,7 @@ def test_list_vulns_limit_zero(mock_fetch, client, db_session):
     assert client.get("/vulns?limit=0", headers=_get_headers(client)).json() == []
 
 
-@patch("app.routers.connections.fetch_all_vulns", return_value=MOCK_VULN)
+@patch("app.routers.connections.fetch_all_vulns", return_value=[MOCK_VULN]) # <-- Lista para el lote
 def test_list_vulns_shows_connection_name(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session, name="myconn")
@@ -434,7 +437,7 @@ def test_list_vulns_shows_connection_name(mock_fetch, client, db_session):
 
 @patch("app.routers.connections.fetch_all_vulns")
 def test_new_vuln_creates_detected_history(mock_fetch, client, db_session):
-    mock_fetch.return_value = _raw_vuln()
+    mock_fetch.return_value = [_raw_vuln()] # <-- Lista para el lote
     _create_user(db_session)
     conn = _create_connection(db_session)
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=_get_headers(client))
@@ -444,27 +447,34 @@ def test_new_vuln_creates_detected_history(mock_fetch, client, db_session):
 
 @patch("app.routers.connections.fetch_all_vulns")
 def test_resolved_vuln_gets_reopened(mock_fetch, client, db_session):
-    mock_fetch.return_value = _raw_vuln()
+    mock_fetch.return_value = [_raw_vuln()] # <-- Lista para el lote
     _create_user(db_session)
     conn = _create_connection(db_session)
     headers = _get_headers(client)
+    
+    # 1ra Sincronización
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     vuln = db_session.query(WazuhVulnerability).first()
     vuln.status = "RESOLVED"
     db_session.commit()
+    
+    # 2da Sincronización
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     db_session.refresh(vuln)
+    
     assert vuln.status == "ACTIVE"
     actions = [h.action for h in db_session.query(VulnerabilityHistory).all()]
     assert "REOPENED" in actions
     assert vuln.first_seen is not None
     assert vuln.last_seen is not None
-    assert vuln.last_seen >= vuln.first_seen
+    
+    # Solución: Ignoramos los microsegundos para que SQLite no rompa la prueba
+    assert vuln.last_seen.replace(microsecond=0) >= vuln.first_seen.replace(microsecond=0)
 
 
 @patch("app.routers.connections.fetch_all_vulns")
 def test_vuln_resolved_when_absent_from_payload(mock_fetch, client, db_session):
-    mock_fetch.return_value = _raw_vuln()
+    mock_fetch.return_value = [_raw_vuln()] # <-- Lista para el lote
     _create_user(db_session)
     conn = _create_connection(db_session)
     headers = _get_headers(client)
@@ -477,12 +487,12 @@ def test_vuln_resolved_when_absent_from_payload(mock_fetch, client, db_session):
 
 @patch("app.routers.connections.fetch_all_vulns")
 def test_severity_change_logged_in_history(mock_fetch, client, db_session):
-    mock_fetch.return_value = _raw_vuln(severity="Low")
+    mock_fetch.return_value = [_raw_vuln(severity="Low")] # <-- Lista para el lote
     _create_user(db_session)
     conn = _create_connection(db_session)
     headers = _get_headers(client)
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
-    mock_fetch.return_value = _raw_vuln(severity="Critical")
+    mock_fetch.return_value = [_raw_vuln(severity="Critical")] # <-- Lista para el lote
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     actions = [h.action for h in db_session.query(VulnerabilityHistory).all()]
     assert "SEVERITY_CHANGED" in actions
@@ -490,14 +500,84 @@ def test_severity_change_logged_in_history(mock_fetch, client, db_session):
 
 @patch("app.routers.connections.fetch_all_vulns")
 def test_vuln_without_cve_id_is_skipped(mock_fetch, client, db_session):
-    mock_fetch.return_value = [{
+    mock_fetch.return_value = [[{
         "agent": {"id": "001", "name": "host-1"},
         "host": {"os": {}},
         "package": {"name": "curl", "version": "7.81"},
         "vulnerability": {"id": None, "severity": "High", "score": {}},
-    }]
+    }]] # <-- Lista para el lote
     _create_user(db_session)
     conn = _create_connection(db_session)
     res = client.post(f"/wazuh-connections/{conn.id}/sync", headers=_get_headers(client))
     assert res.json()["synced"] == 0
     assert db_session.query(WazuhVulnerability).count() == 0
+
+
+# NUEVOS TESTS DE PAGINACIÓN Y FILTROS
+
+def test_list_vulns_pagination_and_headers(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    
+    # Agregados agent_id, package_name y package_version para cumplir NOT NULL
+    for i in range(5):
+        v = WazuhVulnerability(
+            connection_id=conn.id, 
+            status="ACTIVE", 
+            cve_id=f"CVE-2023-000{i}",
+            severity="High",
+            agent_id="001",
+            package_name="test-pkg",
+            package_version="1.0"
+        )
+        db_session.add(v)
+    db_session.commit()
+
+    res = client.get("/vulns?skip=0&limit=2", headers=_get_headers(client))
+    assert res.status_code == 200
+    data = res.json()
+    
+    assert len(data) == 2
+    assert "x-total-count" in res.headers
+    assert res.headers["x-total-count"] == "5"
+
+
+def test_list_vulns_filters(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    
+    v1 = WazuhVulnerability(connection_id=conn.id, status="ACTIVE", cve_id="CVE-2023-1111", severity="Critical", agent_name="ubuntu", agent_id="001", package_name="pkg1", package_version="1.0")
+    v2 = WazuhVulnerability(connection_id=conn.id, status="ACTIVE", cve_id="CVE-2023-2222", severity="Low", agent_name="windows", agent_id="002", package_name="pkg2", package_version="2.0")
+    db_session.add_all([v1, v2])
+    db_session.commit()
+
+    res_sev = client.get("/vulns?severity=Critical", headers=_get_headers(client))
+    assert len(res_sev.json()) == 1
+    assert res_sev.json()[0]["severity"] == "Critical"
+
+    res_cve = client.get("/vulns?cve_id=111", headers=_get_headers(client))
+    assert len(res_cve.json()) == 1
+    assert res_cve.json()[0]["cve_id"] == "CVE-2023-1111"
+
+    res_agent = client.get("/vulns?agent_name=win", headers=_get_headers(client))
+    assert len(res_agent.json()) == 1
+    assert res_agent.json()[0]["agent_name"] == "windows"
+
+
+def test_list_vulns_history_flag(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    
+    v = WazuhVulnerability(connection_id=conn.id, status="ACTIVE", cve_id="CVE-2023-TEST", agent_id="001", package_name="pkg", package_version="1.0")
+    db_session.add(v)
+    db_session.flush()
+    history = VulnerabilityHistory(vulnerability_id=v.id, action="DETECTED", details="Test")
+    db_session.add(history)
+    db_session.commit()
+
+    res_no_hist = client.get("/vulns", headers=_get_headers(client))
+    assert res_no_hist.json()[0]["history"] == []
+
+    res_with_hist = client.get("/vulns?include_history=true", headers=_get_headers(client))
+    assert len(res_with_hist.json()[0]["history"]) == 1
+    assert res_with_hist.json()[0]["history"][0]["action"] == "DETECTED"

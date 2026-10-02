@@ -12,9 +12,7 @@ from app.limiter import limiter
 
 limiter.enabled = False
 
-
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
-
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
@@ -22,7 +20,6 @@ engine = create_engine(
     poolclass=StaticPool, 
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
 
 @pytest.fixture(scope="function")
 def db_session():
@@ -41,7 +38,6 @@ def db_session():
         db.close()
         # Limpiar todas las tablas después de cada test
         Base.metadata.drop_all(bind=engine)
-
 
 @pytest.fixture(scope="function")
 def client(db_session):

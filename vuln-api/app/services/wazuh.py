@@ -59,10 +59,13 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
     now = datetime.now(timezone.utc)
 
     # 1. Diccionario en memoria
-    active_vulns_in_db = db.query(WazuhVulnerability).filter_by(connection_id=conn_id, status="ACTIVE").all()
-    db_vuln_lookup = { (v.agent_id, v.cve_id, v.package_name, v.package_version): v for v in active_vulns_in_db }
-    active_vuln_dict = {v.id: v for v in active_vulns_in_db}
-
+    # Cargar TODAS las vulnerabilidades (Activas y Resueltas) para evitar duplicados
+    all_vulns_in_db = db.query(WazuhVulnerability).filter_by(connection_id=conn_id).all()
+    
+    db_vuln_lookup = { (v.agent_id, v.cve_id, v.package_name, v.package_version): v for v in all_vulns_in_db }
+    
+    # Pero el diccionario de "ausentes" solo debe monitorear las que actualmente están ACTIVAS
+    active_vuln_dict = {v.id: v for v in all_vulns_in_db if v.status == "ACTIVE"}
     new_vulns_batch = []
     BATCH_SIZE = 5000
 
