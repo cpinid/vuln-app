@@ -7,8 +7,7 @@ from app.db import get_db
 from app.models import User, WazuhConnection, WazuhVulnerability
 from app.services.auth import get_current_user
 from app.crypto import decrypt
-from app.wazuh_client import fetch_all_vulns
-from app.services.wazuh import process_wazuh_vulnerabilities
+from app.services.wazuh import process_wazuh_vulnerabilities, fetch_all_vulns
 
 router = APIRouter(prefix="/vulns", tags=["Vulnerabilities"])
 

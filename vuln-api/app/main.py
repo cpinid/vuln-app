@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
                 username="admin", 
                 password_hash=hash_password("admin"), 
                 is_active=True,
-                is_default_password=True,
+                is_default_password=True
             ))
             db.commit()
     yield

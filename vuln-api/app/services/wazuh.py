@@ -1,7 +1,16 @@
 from datetime import datetime, timezone
+import os
+from urllib.parse import urlparse, quote
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.models import WazuhVulnerability, VulnerabilityHistory
+import base64
+import requests
+
+
+VULN_INDEX = "wazuh-states-vulnerabilities-*"
+VERIFY_SSL = os.getenv("VERIFY_SSL", "True").lower() == "true"
+DOMAINS_ALLOWLIST = os.getenv("DOMAINS_ALLOWLIST", "localhost").split(",")
 
 def _handle_existing_vuln(db: Session, existing: WazuhVulnerability, vuln: dict) -> None:
     if existing.status == "RESOLVED":
@@ -159,3 +168,78 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
 
     _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
     return count
+
+def is_safe_url(url: str) -> bool:
+    hostname = urlparse(url).hostname
+    return hostname in DOMAINS_ALLOWLIST
+
+def get_auth_header(user, password):
+    auth_str = f"{user}:{password}"
+    encoded_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
+    return {"Authorization": f"Basic {encoded_auth}", "Content-Type": "application/json"}
+
+def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
+    if not is_safe_url(indexer_url):
+        raise ValueError(f"URL no permitida: {indexer_url}")
+        
+    parsed = urlparse(indexer_url)
+    safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
+    
+    url = f"{safe_base_url}/{VULN_INDEX}/_search?scroll=2m"
+    headers = get_auth_header(wazuh_user, wazuh_password)
+    body = {
+        "size": 5000, # Descarga de a 5000
+        "_source": True,
+        "query": {"match_all": {}}
+    }
+
+    scroll_id = None
+    try:
+        resp = requests.post(url, json=body, headers=headers, verify=VERIFY_SSL, timeout=300)
+        resp.raise_for_status()
+        
+        data = resp.json()
+        scroll_id = data.get("_scroll_id")
+        hits = data.get("hits", {}).get("hits", [])
+
+        while hits:
+            # YIELD: Rendimos el lote actual inmediatamente a la memoria, sin acumular
+            yield [h["_source"] for h in hits]
+
+            scroll_resp = requests.post(
+                f"{safe_base_url}/_search/scroll",
+                json={"scroll": "2m", "scroll_id": scroll_id},
+                headers=headers,
+                verify=VERIFY_SSL,
+                timeout=60
+            )
+            scroll_resp.raise_for_status()
+            
+            scroll_data = scroll_resp.json()
+            scroll_id = scroll_data.get("_scroll_id")
+            hits = scroll_data.get("hits", {}).get("hits", [])
+
+    finally:
+        if scroll_id:
+            try:
+                requests.delete(
+                    f"{safe_base_url}/_search/scroll",
+                    json={"scroll_id": [scroll_id]},
+                    headers=headers,
+                    verify=VERIFY_SSL,
+                    timeout=10
+                )
+            except Exception as e:
+                print(f"Error limpiando scroll: {e}")
+
+def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> bool:
+    if not is_safe_url(indexer_url):
+        return False
+    try:
+        parsed = urlparse(indexer_url)
+        safe_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
+        headers = get_auth_header(wazuh_user, wazuh_password)
+        resp = requests.get(safe_url, headers=headers, verify=VERIFY_SSL, timeout=10)
+        return resp.status_code == 200
+    except Exception:
+        return False
