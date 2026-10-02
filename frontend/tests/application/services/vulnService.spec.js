@@ -48,7 +48,19 @@ describe('vulnService.js', () => {
 
         const result = await vulnService.syncVulns()
 
-        expect(apiClient.post).toHaveBeenCalledWith('/vulns/sync-all')
+        expect(apiClient.post).toHaveBeenCalledWith('/vulns/sync-all', null, {
+            params: { background: true }
+        })
+        expect(result).toEqual(mockResponse)
+    })
+
+    it('getSyncStatus calls apiClient.get on /vulns/sync-status', async () => {
+        const mockResponse = { data: { running: false } }
+        apiClient.get.mockResolvedValueOnce(mockResponse)
+
+        const result = await vulnService.getSyncStatus()
+
+        expect(apiClient.get).toHaveBeenCalledWith('/vulns/sync-status')
         expect(result).toEqual(mockResponse)
     })
 })

@@ -10,7 +10,7 @@
         <button class="btn btn-primary" @click="syncVulns" :disabled="syncing">
           <svg v-if="syncing" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
           <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.59-9.5l1.75 1.93"></path></svg>
-          {{ syncing ? 'Sincronizando con Wazuh...' : 'Forzar Sincronización' }}
+          {{ syncing ? (syncProgress.total ? `Sincronizando ${syncProgress.processed}/${syncProgress.total}...` : 'Sincronizando con Wazuh...') : 'Forzar Sincronización' }}
         </button>
       </div>
     </div>
@@ -210,7 +210,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, reactive } from 'vue'
+import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
 import vulnService from '../../application/services/vulnService'
 import wazuhService from '../../application/services/wazuhService'
 
@@ -219,6 +219,8 @@ const vulns = ref([])
 const totalVulns = ref(0) // Total reportado por el servidor
 const loading = ref(true)
 const syncing = ref(false)
+const syncProgress = ref({ processed: 0, total: 0, running: false })
+let syncTimer = null
 const error = ref('')
 const showFilters = ref(false)
 
@@ -362,19 +364,50 @@ const fetchConnections = async () => {
   }
 }
 
+const stopSyncPolling = () => {
+  if (syncTimer) {
+    clearInterval(syncTimer)
+    syncTimer = null
+  }
+}
+
+// La sincronización corre en segundo plano en el backend; aquí consultamos el
+// avance con polling hasta que termine (así no dependemos del timeout de nginx).
+const waitForSyncToFinish = () => new Promise((resolve) => {
+  const check = async () => {
+    try {
+      const { data } = await vulnService.getSyncStatus()
+      syncProgress.value = data || { running: false }
+    } catch (e) {
+      syncProgress.value = { running: false }
+    }
+    if (!syncProgress.value.running) {
+      stopSyncPolling()
+      resolve()
+    }
+  }
+  syncTimer = setInterval(check, 2000)
+  check()
+})
+
 const syncVulns = async () => {
   syncing.value = true
   error.value = ''
+  syncProgress.value = { processed: 0, total: 0, running: true }
   try {
-    await vulnService.syncVulns()
+    await vulnService.syncVulns()      // el backend responde 202 al instante
+    await waitForSyncToFinish()        // esperamos a que termine en background
     currentPage.value = 1
     await fetchVulns()
   } catch (err) {
     error.value = 'Error durante la sincronización con Wazuh. Verifica tu configuración en Admin Wazuh.'
   } finally {
+    stopSyncPolling()
     syncing.value = false
   }
 }
+
+onUnmounted(stopSyncPolling)
 
 
 

@@ -1,9 +1,11 @@
 # app/routers/vulns.py
+import threading
+from datetime import datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
+from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import func
-from app.db import get_db
+from app.db import get_db, SessionLocal
 from app.models import User, WazuhConnection, WazuhVulnerability
 from app.services.auth import get_current_user
 from app.crypto import decrypt
@@ -11,8 +13,88 @@ from app.services.wazuh import process_wazuh_vulnerabilities, fetch_all_vulns
 
 router = APIRouter(prefix="/vulns", tags=["Vulnerabilities"])
 
+# --- Estado de la sincronización en segundo plano ---
+# Vive en memoria del proceso (uvicorn corre con un solo worker). Permite que el
+# frontend consulte el avance con GET /vulns/sync-status sin esperar a que termine.
+_start_lock = threading.Lock()
+sync_state = {
+    "running": False,
+    "started_at": None,
+    "finished_at": None,
+    "current_connection": None,
+    "processed": 0,
+    "total": 0,
+    "results": [],
+}
+
+
+def _sync_all_connections():
+    """Sincroniza todas las conexiones activas usando su PROPIA sesión de BD.
+
+    No puede usar la sesión del request: cuando esto corre en background (o en
+    el threadpool de Starlette) el request ya respondió y su sesión se cerró.
+    """
+    db = None
+    try:
+        db = SessionLocal()
+        conns = db.query(WazuhConnection).filter(WazuhConnection.is_active == True).all()
+        sync_state["total"] = len(conns)
+
+        for conn in conns:
+            sync_state["current_connection"] = conn.name
+            try:
+                raw_vulns = fetch_all_vulns(
+                    conn.indexer_url,
+                    conn.wazuh_user,
+                    decrypt(conn.wazuh_password),
+                )
+                count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
+                db.commit()
+                sync_state["results"].append({"connection": conn.name, "synced": count, "ok": True})
+            except Exception as e:
+                db.rollback()
+                sync_state["results"].append({"connection": conn.name, "ok": False, "error": str(e)})
+            finally:
+                sync_state["processed"] += 1
+    finally:
+        sync_state.update(
+            running=False,
+            finished_at=datetime.now(timezone.utc).isoformat(),
+            current_connection=None,
+        )
+        if db is not None:
+            db.close()
+
+
 @router.post("/sync-all")
-def sync_all_connections(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def sync_all_connections(
+    background_tasks: BackgroundTasks,
+    response: Response,
+    background: bool = Query(False, description="Ejecutar en segundo plano y responder de inmediato (202)"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Modo asíncrono: responde 202 al instante y evita el 504 de nginx.
+    if background:
+        with _start_lock:
+            if sync_state["running"]:
+                return {"status": "already_running"}
+            # Marcamos el inicio AHORA (no cuando arranca la tarea) para que el
+            # polling del frontend no vea un falso "terminado" en la 1ª consulta.
+            sync_state.update(
+                running=True,
+                started_at=datetime.now(timezone.utc).isoformat(),
+                finished_at=None,
+                current_connection=None,
+                processed=0,
+                total=0,
+                results=[],
+            )
+        background_tasks.add_task(_sync_all_connections)
+        response.status_code = 202
+        return {"status": "started"}
+
+    # Modo síncrono (compatibilidad): espera a terminar y devuelve los resultados.
     conns = db.query(WazuhConnection).filter(WazuhConnection.is_active == True).all()
     results = []
 
@@ -33,6 +115,11 @@ def sync_all_connections(db: Session = Depends(get_db), current_user: User = Dep
 
     return results
 
+
+@router.get("/sync-status")
+def get_sync_status(current_user: User = Depends(get_current_user)):
+    return sync_state
+
 @router.get("")
 def list_vulns(
     response: Response,
@@ -52,7 +139,7 @@ def list_vulns(
         (func.extract('epoch', WazuhVulnerability.last_seen - WazuhVulnerability.first_seen) / 86400.0).label("dwell_time_days"),
         (func.extract('epoch', func.now() - WazuhVulnerability.first_seen) / 86400.0).label("total_age_days")
     )
-    
+
     # Aplicar filtros de búsqueda
     if connection_id:
         query = query.filter(WazuhVulnerability.connection_id == connection_id)
@@ -70,9 +157,14 @@ def list_vulns(
     response.headers["X-Total-Count"] = str(total_count)
     response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
 
+    # El historial solo se carga si el cliente lo pide, y cuando lo pide se
+    # precarga con selectinload (1 query extra) en vez de N+1 lazy loads.
+    if include_history:
+        query = query.options(selectinload(WazuhVulnerability.history))
+
     # Aplicar paginación a nivel de base de datos
     results = query.offset(skip).limit(limit).all()
-    
+
     return [
         {
             "id": v.id,

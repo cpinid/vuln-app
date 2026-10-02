@@ -7,7 +7,8 @@ import wazuhService from '@/application/services/wazuhService'
 vi.mock('@/application/services/vulnService', () => ({
     default: {
         getVulns: vi.fn(),
-        syncVulns: vi.fn()
+        syncVulns: vi.fn(),
+        getSyncStatus: vi.fn()
     }
 }))
 
@@ -47,6 +48,8 @@ describe('Dashboard.vue', () => {
         vi.clearAllMocks()
 
         wazuhService.getConnections.mockResolvedValue({ data: [] })
+        // Por defecto la sincronización en background ya terminó (evita que el polling espere)
+        vulnService.getSyncStatus.mockResolvedValue({ data: { running: false } })
     })
 
     it('renders loading state initially and then shows vulns', async () => {
