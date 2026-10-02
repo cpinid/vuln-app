@@ -5,7 +5,7 @@ services:
     env_file:
       - .env
     volumes:
-      - ./postgres_api_data:/var/lib/postgresql/data
+      - postgres_api_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready"]
       interval: 10s
@@ -56,3 +56,6 @@ services:
       back:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  postgres_api_data:
