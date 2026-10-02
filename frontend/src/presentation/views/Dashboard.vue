@@ -254,7 +254,7 @@ const visiblePages = computed(() => {
     return pages
   }
 
-  const middleSlots = maxNumericButtons - 2 
+  const middleSlots = maxNumericButtons - 2
   pages.push(1)
 
   let start = Math.max(2, current - Math.floor(middleSlots / 2))
@@ -339,9 +339,9 @@ const fetchVulns = async () => {
 
     // Se asume que vulnService.getVulns(params) hace: axios.get('/api/vulns', { params: params })
     const res = await vulnService.getVulns(queryParams)
-    
+
     vulns.value = res.data || []
-    
+
     // Extraemos el total de la cabecera (enviada por FastAPI)
     const headerTotal = res.headers['x-total-count']
     totalVulns.value = headerTotal ? parseInt(headerTotal, 10) : 0
@@ -390,33 +390,52 @@ const waitForSyncToFinish = () => new Promise((resolve) => {
   check()
 })
 
-const syncVulns = async () => {
+const attachToRunningSync = async () => {
   syncing.value = true
-  error.value = ''
-  syncProgress.value = { processed: 0, total: 0, running: true }
   try {
-    await vulnService.syncVulns()      // el backend responde 202 al instante
-    await waitForSyncToFinish()        // esperamos a que termine en background
+    await waitForSyncToFinish()
     currentPage.value = 1
     await fetchVulns()
-  } catch (err) {
-    error.value = 'Error durante la sincronización con Wazuh. Verifica tu configuración en Admin Wazuh.'
   } finally {
     stopSyncPolling()
     syncing.value = false
   }
 }
 
+const syncVulns = async () => {
+  syncing.value = true
+  error.value = ''
+  syncProgress.value = { processed: 0, total: 0, running: true }
+  try {
+    await vulnService.syncVulns()      // el backend responde 202 al instante
+    await attachToRunningSync()
+  } catch (err) {
+    error.value = 'Error durante la sincronización con Wazuh. Verifica tu configuración en Admin Wazuh.'
+    stopSyncPolling()
+    syncing.value = false
+  }
+}
+
+const resumeSyncIfRunning = async () => {
+  try {
+    const { data } = await vulnService.getSyncStatus()
+    syncProgress.value = data || { running: false }
+    if (data && data.running) {
+      await attachToRunningSync()
+    }
+  } catch (e) {
+      // si falla la consulta, no se retorna nada
+  }
+}
+
 onUnmounted(stopSyncPolling)
-
-
 
 // Utilidades Visuales
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
   const d = new Date(dateString)
-  return d.toLocaleDateString('es-ES', { 
-    day: '2-digit', month: 'short', year: 'numeric' 
+  return d.toLocaleDateString('es-ES', {
+    day: '2-digit', month: 'short', year: 'numeric'
   })
 }
 
@@ -431,6 +450,7 @@ const getSeverityClass = (severity) => {
 onMounted(() => {
   fetchConnections()
   fetchVulns()
+  resumeSyncIfRunning()
 })
 </script>
 
@@ -835,45 +855,45 @@ th {
 }
 
 /* FILTER PANEL STYLES */
-.filter-panel { 
-  padding: 0; 
-  margin-bottom: 1.5rem; 
-  overflow: visible; 
+.filter-panel {
+  padding: 0;
+  margin-bottom: 1.5rem;
+  overflow: visible;
 }
 
-.filter-row { 
-  display: grid; 
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); 
-  align-items: center; 
+.filter-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  align-items: center;
 }
 
-.f-group { 
-  display: flex; 
-  flex-direction: column; 
-  padding: 1rem 1.2rem; 
-  border-right: 1px solid var(--border); 
+.f-group {
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 1.2rem;
+  border-right: 1px solid var(--border);
 }
 
-.f-group:last-child { 
-  border-right: none; 
+.f-group:last-child {
+  border-right: none;
 }
 
-.f-group label { 
-  font-size: 0.7rem; 
-  font-weight: 700; 
-  color: var(--text-muted); 
-  text-transform: uppercase; 
-  margin-bottom: 0.5rem; 
+.f-group label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin-bottom: 0.5rem;
 }
 
-.filter-input, .dd-btn { 
-  width: 100%; 
-  padding: 0.55rem 0.8rem; 
-  border: 1px solid var(--border); 
-  background: var(--bg-dark); 
-  border-radius: var(--radius-sm); 
-  color: var(--text-main); 
-  cursor: pointer; 
+.filter-input, .dd-btn {
+  width: 100%;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border);
+  background: var(--bg-dark);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  cursor: pointer;
   font-size: 0.85rem;
 }
 
@@ -903,64 +923,64 @@ th {
   font-weight: 600;
 }
 
-.popover-wrap { 
-  position: relative; 
+.popover-wrap {
+  position: relative;
 }
 
-.dd-btn { 
-  display: flex; 
-  justify-content: space-between; 
+.dd-btn {
+  display: flex;
+  justify-content: space-between;
 }
 
-.dd-panel { 
-  position: absolute; 
-  top: calc(100% + 6px); 
-  left: 0; 
-  width: 280px; 
-  border: 1px solid var(--border); 
-  border-radius: var(--radius-md); 
-  background: var(--bg-panel); 
-  z-index: 20; 
-  overflow: hidden; 
+.dd-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 280px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  z-index: 20;
+  overflow: hidden;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
-.dd-search { 
-  width: 100%; 
-  border: none; 
-  border-bottom: 1px solid var(--border); 
-  padding: 0.65rem 0.9rem; 
-  background: var(--bg-hover); 
-  color: var(--text-main); 
+.dd-search {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 0.65rem 0.9rem;
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 
-.dd-actions { 
-  display: flex; 
-  justify-content: space-between; 
-  padding: 0.5rem 0.9rem; 
-  border-bottom: 1px solid var(--border); 
-  font-size: 0.75rem; 
-  color: var(--primary); 
+.dd-actions {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.5rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem;
+  color: var(--primary);
 }
 
-.dd-actions span { 
-  cursor: pointer; 
+.dd-actions span {
+  cursor: pointer;
 }
 
 .dd-actions span:hover {
   text-decoration: underline;
 }
 
-.dd-list { 
-  max-height: 220px; 
-  overflow-y: auto; 
+.dd-list {
+  max-height: 220px;
+  overflow-y: auto;
 }
 
-.dd-item { 
-  display: flex; 
-  gap: 0.6rem; 
-  padding: 0.5rem 0.9rem; 
-  font-size: 0.82rem; 
+.dd-item {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.82rem;
   cursor: pointer;
   align-items: center;
 }
@@ -998,18 +1018,18 @@ th {
 }
 
 @media (max-width: 1400px) {
-  .filter-row { 
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); 
+  .filter-row {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   }
 }
 
 @media (max-width: 1100px) {
-  .filter-row { 
-    grid-template-columns: 1fr 1fr; 
+  .filter-row {
+    grid-template-columns: 1fr 1fr;
   }
-  .f-group { 
-    border-right: none; 
-    border-bottom: 1px solid var(--border); 
+  .f-group {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
   }
 }
 </style>
