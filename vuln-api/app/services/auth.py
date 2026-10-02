@@ -77,6 +77,6 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
     return user
 
 def verificarRol(user: User, rolAVerificar: str):
-    if (user.role).lower() != rolAVerificar:
+    if not user or not rolAVerificar:
         return False
-    return True
+    return user.role.lower() == rolAVerificar.lower()
