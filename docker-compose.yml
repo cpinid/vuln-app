@@ -12,18 +12,6 @@ services:
       timeout: 5s
       retries: 5
 
-  api:
-    build: ./vuln-api
-    container_name: api
-    environment:
-      # Añadimos ?sslmode=require al final de la URL
-      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db-api:5432/${POSTGRES_DB}?sslmode=require"
-    depends_on:
-      db-api:
-        condition: service_healthy
-    networks:
-      - app-network
-    restart: unless-stopped
 
   back:
     container_name: vulnapp-back
@@ -46,8 +34,7 @@ services:
   front:
     container_name: vulnapp-front
     build:
-      context: ./frontend
-    container_name: frontend
+      dockerfile: ./docker/frontend.Dockerfile
     env_file:
       - .env
     ports:
