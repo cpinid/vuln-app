@@ -61,7 +61,7 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         tokenData = TokenPayload(**payload)
 
-    except (jwt.PyJWTError, ValidationError):
+    except (JWTError, ValidationError):
         raise creds_exc
     #Para verificar si el id es un numero entero valido, ya que el token puede ser manipulado y el sub puede ser cualquier cosa.
     try:

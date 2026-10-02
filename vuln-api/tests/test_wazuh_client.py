@@ -9,8 +9,8 @@ def test_get_auth_header():
     assert headers["Authorization"].startswith("Basic ")
     assert headers["Content-Type"] == "application/json"
 
-@patch("app.wazuh_client.requests.post")
-@patch("app.wazuh_client.requests.delete")
+@patch("app.services.wazuh.requests.post")
+@patch("app.services.wazuh.requests.delete")
 def test_fetch_all_vulns_success(mock_delete, mock_post):
     # Simulamos 2 páginas de resultados
     mock_post_page1 = MagicMock()
@@ -44,8 +44,8 @@ def test_fetch_all_vulns_success(mock_delete, mock_post):
     assert mock_post.call_count == 3
     mock_delete.assert_called_once()
 
-@patch("app.wazuh_client.requests.post")
-@patch("app.wazuh_client.requests.delete")
+@patch("app.services.wazuh.requests.post")
+@patch("app.services.wazuh.requests.delete")
 def test_fetch_all_vulns_delete_exception(mock_delete, mock_post):
     mock_post_page1 = MagicMock()
     mock_post_page1.json.return_value = {
@@ -62,7 +62,7 @@ def test_fetch_all_vulns_delete_exception(mock_delete, mock_post):
     assert len(results) == 0
     mock_delete.assert_called_once()
 
-@patch("app.wazuh_client.requests.post")
+@patch("app.services.wazuh.requests.post")
 def test_fetch_all_vulns_post_exception(mock_post):
     # Simulate a requests.exceptions.HTTPError
     mock_post.side_effect = requests.exceptions.HTTPError("Bad Request")
@@ -71,7 +71,7 @@ def test_fetch_all_vulns_post_exception(mock_post):
         # Even with yield, the exception should raise when evaluated
         list(wazuh.fetch_all_vulns("http://localhost", "user", "pass"))
 
-@patch("app.wazuh_client.requests.get")
+@patch("app.services.wazuh.requests.get")
 def test_test_connection_success(mock_get):
     mock_resp = MagicMock()
     mock_resp.status_code = 200
@@ -81,7 +81,7 @@ def test_test_connection_success(mock_get):
     result = wazuh.test_connection("http://localhost", "user", "pass")
     assert result is True
 
-@patch("app.wazuh_client.requests.get")
+@patch("app.services.wazuh.requests.get")
 def test_test_connection_failure(mock_get):
     mock_resp = MagicMock()
     mock_resp.status_code = 401
@@ -91,7 +91,7 @@ def test_test_connection_failure(mock_get):
     result = wazuh.test_connection("http://localhost", "user", "pass")
     assert result is False
 
-@patch("app.wazuh_client.requests.get")
+@patch("app.services.wazuh.requests.get")
 def test_test_connection_exception(mock_get):
     mock_get.side_effect = requests.exceptions.ConnectionError("Connection Refused")
     
