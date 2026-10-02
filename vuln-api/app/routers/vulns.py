@@ -1,5 +1,6 @@
+# app/routers/vulns.py
 from typing import Optional
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.db import get_db
@@ -35,8 +36,15 @@ def sync_all_connections(db: Session = Depends(get_db), current_user: User = Dep
 
 @router.get("")
 def list_vulns(
-    limit: Optional[int] = None,
-    connection_id: int = None,
+    response: Response,
+    skip: int = Query(0, ge=0, description="Número de registros a omitir (Offset)"),
+    limit: int = Query(50, ge=0, le=1000, description="Límite de registros por página"),
+    connection_id: Optional[int] = None,
+    severity: Optional[str] = None,
+    status: Optional[str] = None,
+    cve_id: Optional[str] = None,
+    agent_name: Optional[str] = None,
+    include_history: bool = Query(False, description="Incluir el historial completo de la vulnerabilidad"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -45,11 +53,26 @@ def list_vulns(
         (func.extract('epoch', WazuhVulnerability.last_seen - WazuhVulnerability.first_seen) / 86400.0).label("dwell_time_days"),
         (func.extract('epoch', func.now() - WazuhVulnerability.first_seen) / 86400.0).label("total_age_days")
     )
+    
+    # Aplicar filtros de búsqueda
     if connection_id:
         query = query.filter(WazuhVulnerability.connection_id == connection_id)
-    if limit is not None:
-        query = query.limit(limit)
-    results = query.all()
+    if severity:
+        query = query.filter(WazuhVulnerability.severity == severity)
+    if status:
+        query = query.filter(WazuhVulnerability.status == status)
+    if cve_id:
+        query = query.filter(WazuhVulnerability.cve_id.ilike(f"%{cve_id}%"))
+    if agent_name:
+        query = query.filter(WazuhVulnerability.agent_name.ilike(f"%{agent_name}%"))
+
+    # Calcular el total de elementos antes de paginar para informar al frontend
+    total_count = query.count()
+    response.headers["X-Total-Count"] = str(total_count)
+    response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+
+    # Aplicar paginación a nivel de base de datos
+    results = query.offset(skip).limit(limit).all()
     
     return [
         {
@@ -79,6 +102,7 @@ def list_vulns(
             "last_seen": v.last_seen,
             "dwell_time_days": dwell,
             "total_age_days": age,
+            # El historial solo se renderiza si el frontend lo solicita explícitamente
             "history": [
                 {
                     "id": h.id,
@@ -87,7 +111,7 @@ def list_vulns(
                     "timestamp": h.timestamp,
                 }
                 for h in sorted(v.history, key=lambda h: h.timestamp)
-            ],
+            ] if include_history else [],
         }
         for v, dwell, age in results
     ]

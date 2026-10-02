@@ -15,19 +15,19 @@
       </div>
     </div>
 
-    <!-- Error/Loading states -->
+    <!-- Error states -->
     <div v-if="error" class="alert alert-danger fade-in">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
       {{ error }}
     </div>
 
-    <!-- Filter Toggle Bar (minimalista) -->
-    <div v-if="!loading && vulns.length > 0" class="filter-toggle-bar">
+    <!-- Filtros de Servidor -->
+    <div class="filter-toggle-bar">
       <button class="btn-filter-toggle" @click="showFilters = !showFilters">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
         </svg>
-        <span>{{ showFilters ? 'Ocultar filtros' : 'Filtros avanzados' }}</span>
+        <span>{{ showFilters ? 'Ocultar filtros' : 'Filtros de búsqueda' }}</span>
       </button>
       <button v-if="showFilters" class="btn-clear-filters" @click="clearFilters">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -39,124 +39,60 @@
       </button>
     </div>
 
-    <!-- Dashboard Filters -->
     <div v-show="showFilters" class="card filter-panel">
-      <div class="filter-row">
+      <div class="filter-row" style="align-items: flex-end;">
         <div class="f-group">
           <label>Conexión Wazuh</label>
-          <select v-model="selectedConnection" @change="onConnectionChange" class="filter-input">
+          <select v-model="filters.connection_id" class="filter-input">
             <option value="">Todas las conexiones</option>
             <option v-for="conn in connections" :key="conn.id" :value="conn.id">{{ conn.name }}</option>
           </select>
         </div>
 
-        <div class="f-group popover-wrap" v-click-outside="() => (dropdowns.agents = false)">
-          <label>Agentes</label>
-          <button class="filter-input dd-btn" @click="dropdowns.agents = !dropdowns.agents" :disabled="!agentOptions.length">
-            <span>{{ selectedAgents.length ? selectedAgents.length + ' sel.' : 'Todos' }}</span>
-            <span>▼</span>
-          </button>
-          <div v-if="dropdowns.agents" class="dd-panel fade-in">
-            <input type="text" v-model="search.agent" placeholder="Buscar agente..." class="dd-search">
-            <div class="dd-actions">
-              <span @click="selectedAgents = [...agentOptions]">Todos</span>
-              <span @click="selectedAgents = []">Limpiar</span>
-            </div>
-            <div class="dd-list custom-scroll">
-              <label v-for="agent in filteredAgents" :key="agent" class="dd-item">
-                <input type="checkbox" :value="agent" v-model="selectedAgents"> {{ agent }}
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="f-group popover-wrap" v-click-outside="() => (dropdowns.vulns = false)">
-          <label>CVE ID</label>
-          <button class="filter-input dd-btn" @click="dropdowns.vulns = !dropdowns.vulns" :disabled="!vulnOptions.length">
-            <span>{{ selectedVulns.length ? selectedVulns.length + ' sel.' : 'Todas' }}</span>
-            <span>▼</span>
-          </button>
-          <div v-if="dropdowns.vulns" class="dd-panel fade-in">
-            <input type="text" v-model="search.vuln" placeholder="Buscar CVE..." class="dd-search">
-            <div class="dd-actions">
-              <span @click="selectedVulns = [...vulnOptions]">Todas</span>
-              <span @click="selectedVulns = []">Limpiar</span>
-            </div>
-            <div class="dd-list custom-scroll">
-              <label v-for="vuln in filteredCVEOptions" :key="vuln" class="dd-item">
-                <input type="checkbox" :value="vuln" v-model="selectedVulns"> {{ vuln }}
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="f-group popover-wrap" v-click-outside="() => (dropdowns.packages = false)">
-          <label>Software Afectado</label>
-          <button class="filter-input dd-btn" @click="dropdowns.packages = !dropdowns.packages" :disabled="!packageOptions.length">
-            <span>{{ selectedPackages.length ? selectedPackages.length + ' sel.' : 'Todos' }}</span>
-            <span>▼</span>
-          </button>
-          <div v-if="dropdowns.packages" class="dd-panel fade-in">
-            <input type="text" v-model="search.package" placeholder="Buscar software..." class="dd-search">
-            <div class="dd-actions">
-              <span @click="selectedPackages = [...packageOptions]">Todos</span>
-              <span @click="selectedPackages = []">Limpiar</span>
-            </div>
-            <div class="dd-list custom-scroll">
-              <label v-for="pkg in filteredPackages" :key="pkg" class="dd-item">
-                <input type="checkbox" :value="pkg" v-model="selectedPackages"> {{ pkg }}
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <div class="f-group popover-wrap" v-click-outside="() => (dropdowns.severity = false)">
-          <label>Severidad</label>
-          <button class="filter-input dd-btn" @click="dropdowns.severity = !dropdowns.severity" :disabled="!severityOptions.length">
-            <span>{{ selectedSeverities.length ? selectedSeverities.length + ' sel.' : 'Todas' }}</span>
-            <span>▼</span>
-          </button>
-          <div v-if="dropdowns.severity" class="dd-panel fade-in">
-            <div class="dd-actions">
-              <span @click="selectedSeverities = [...severityOptions]">Todas</span>
-              <span @click="selectedSeverities = []">Limpiar</span>
-            </div>
-            <div class="dd-list custom-scroll">
-              <label v-for="sev in severityOptions" :key="sev" class="dd-item">
-                <input type="checkbox" :value="sev" v-model="selectedSeverities"> 
-                <span :class="'badge-mini ' + getSeverityBadgeClass(sev)">{{ sev }}</span>
-              </label>
-            </div>
-          </div>
+        <div class="f-group">
+          <label>Agente (Nombre)</label>
+          <input type="text" v-model="filters.agent_name" placeholder="Ej: ubuntu-server" class="filter-input" @keyup.enter="applyFilters">
         </div>
 
         <div class="f-group">
-          <label>Score CVSS (Base)</label>
-          <div class="range-inputs">
-            <input type="number" v-model.number="scoreMin" min="0" max="10" step="0.1" placeholder="Min" class="filter-input-sm">
-            <span>-</span>
-            <input type="number" v-model.number="scoreMax" min="0" max="10" step="0.1" placeholder="Max" class="filter-input-sm">
-          </div>
+          <label>CVE ID</label>
+          <input type="text" v-model="filters.cve_id" placeholder="Ej: CVE-2023-..." class="filter-input" @keyup.enter="applyFilters">
+        </div>
+
+        <div class="f-group">
+          <label>Severidad</label>
+          <select v-model="filters.severity" class="filter-input">
+            <option value="">Todas</option>
+            <option value="Critical">Crítica</option>
+            <option value="High">Alta</option>
+            <option value="Medium">Media</option>
+            <option value="Low">Baja</option>
+          </select>
+        </div>
+
+        <div class="f-group" style="flex: 0 0 auto;">
+          <button class="btn btn-primary" @click="applyFilters" style="height: 38px;">Buscar</button>
         </div>
       </div>
     </div>
 
+    <!-- Indicador de Carga -->
     <div v-if="loading" class="empty-state">
       <div class="spinner-box">
         <svg class="spin" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
       </div>
-      <p>Cargando datos del cluster...</p>
+      <p>Consultando servidor...</p>
     </div>
 
     <!-- Table -->
     <div v-else class="card" style="padding: 0;">
       <div class="table-wrapper">
-        <div v-if="totalPages > 1" class="pagination-header">
+        <div v-if="totalPages > 1 || totalVulns > 0" class="pagination-header">
           <span class="pagination-info">
-            Mostrando {{ (currentPage - 1) * itemsPerPage + 1 }} - {{ Math.min(currentPage * itemsPerPage, sortedVulns.length) }} de {{ sortedVulns.length }} vulnerabilidades
+            Mostrando {{ (currentPage - 1) * itemsPerPage + 1 }} - {{ Math.min(currentPage * itemsPerPage, totalVulns) }} de <strong>{{ totalVulns }}</strong> vulnerabilidades
           </span>
           <div class="pagination-nav">
-            <button class="btn-icon-page" :disabled="currentPage === 1" @click="jumpBackward" title="Retroceder 5 páginas" aria-label="Retroceder 5 páginas">
+            <button class="btn-icon-page" :disabled="currentPage === 1" @click="jumpBackward" title="Retroceder 5 páginas">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 8 12 13 7"></polyline><polyline points="19 17 14 12 19 7"></polyline></svg>
             </button>
             <button class="btn-icon-page" :disabled="currentPage === 1" @click="prevPage" title="Anterior">
@@ -168,7 +104,7 @@
                   v-if="typeof item === 'number'"
                   class="btn-page"
                   :class="{ 'active': currentPage === item }"
-                  @click="currentPage = item"
+                  @click="goToPage(item)"
                 >
                   {{ item }}
                 </button>
@@ -178,94 +114,27 @@
             <button class="btn-icon-page" :disabled="currentPage === totalPages" @click="nextPage" title="Siguiente">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
-            <button class="btn-icon-page" :disabled="currentPage === totalPages" @click="jumpForward" title="Avanzar 5 páginas" aria-label="Avanzar 5 páginas">
+            <button class="btn-icon-page" :disabled="currentPage === totalPages" @click="jumpForward" title="Avanzar 5 páginas">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 16 12 11 7"></polyline><polyline points="5 17 10 12 5 7"></polyline></svg>
             </button>
           </div>
         </div>
 
         <table v-if="vulns.length > 0" class="vuln-table">
-          <caption class="visually-hidden">
-            Tabla de vulnerabilidades con severidad, CVE, agente, software afectado y linea de tiempo de actividad.
-          </caption>
           <thead>
             <tr>
-              <th style="width: 10%;" @click="sortBy('connection_name')">
-                Conexión Wazuh
-                <span v-if="sortKey === 'connection_name'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th style="width: 12%;" @click="sortBy('severity')">
-                Severidad
-                <span v-if="sortKey === 'severity'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th style="width: 8%;" @click="sortBy('score_base')">
-                Score CVSS
-                <span v-if="sortKey === 'score_base'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th class="col-cve" @click="sortBy('cve_id')">
-                CVE ID
-                <span v-if="sortKey === 'cve_id'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th class="col-agent" @click="sortBy('agent_name')">
-                Agente
-                <span v-if="sortKey === 'agent_name'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th class="col-package" @click="sortBy('package_name')">
-                Software Afectado
-                <span v-if="sortKey === 'package_name'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th style="width: 8%;" @click="sortBy('dwell_time_days')">
-                Días Activa
-                <span v-if="sortKey === 'dwell_time_days'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th style="width: 8%;" @click="sortBy('total_age_days')">
-                Tiempo Total (Días)
-                <span v-if="sortKey === 'total_age_days'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
-              <th class="col-timeline" @click="sortBy('last_seen')">
-                Línea de Tiempo
-                <span v-if="sortKey === 'last_seen'" class="sort-indicator">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" :class="sortOrder === 'asc' ? '' : 'rotate-180'">
-                    <path d="M7 14l5-5 5 5z"/>
-                  </svg>
-                </span>
-              </th>
+              <th style="width: 10%;">Conexión Wazuh</th>
+              <th style="width: 12%;">Severidad</th>
+              <th style="width: 8%;">Score CVSS</th>
+              <th class="col-cve">CVE ID</th>
+              <th class="col-agent">Agente</th>
+              <th class="col-package">Software Afectado</th>
+              <th style="width: 8%;">Días Activa</th>
+              <th class="col-timeline">Registro Base</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="vuln in paginatedVulns" :key="vuln.id">
+            <tr v-for="vuln in vulns" :key="vuln.id">
               <td>{{ vuln.connection_name || '-' }}</td>
               <td>
                 <span :class="getSeverityClass(vuln.severity)">
@@ -278,7 +147,7 @@
               <td class="font-medium text-black">{{ vuln.cve_id || 'N/A' }}</td>
               <td>
                 <div class="agent-info">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line></svg>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></svg>
                   <span>{{ vuln.agent_name || vuln.agent_id || 'N/A' }}</span>
                 </div>
               </td>
@@ -291,42 +160,10 @@
               <td class="font-medium text-center">
                 {{ vuln.dwell_time_days !== undefined && vuln.dwell_time_days !== null ? vuln.dwell_time_days.toFixed(2) : '-' }}
               </td>
-              <td class="font-medium text-center">
-                {{ vuln.total_age_days !== undefined && vuln.total_age_days !== null ? vuln.total_age_days.toFixed(2) : '-' }}
-              </td>
               <td>
-                <div class="visual-timeline">
-                  <!-- Punto de Detección -->
-                  <div class="timeline-point start">
-                    <div class="point-marker">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </div>
-                    <div class="point-content">
-                      <span class="point-title">Detectado</span>
-                      <span class="point-time" :title="formatDate(vuln.first_seen)">{{ timeAgo(vuln.first_seen) }}</span>
-                    </div>
-                  </div>
-
-                  <!-- Línea Conectora y Dwell Time -->
-                  <div style="display: flex; align-items: center;">
-                    <div class="timeline-track">
-                      <div class="track-progress" :style="{ width: getTimelineProgress(vuln) + '%' }"></div>
-                    </div>
-                    <span v-if="vuln.dwell_time_days !== undefined" style="font-size: 0.7rem; color: #9ca3af; margin-left: 12px; font-weight: 600; text-transform: uppercase;">
-                      Dwell: {{ Math.floor(vuln.dwell_time_days) }}d
-                    </span>
-                  </div>
-
-                  <!-- Punto de Última Vista -->
-                  <div class="timeline-point end">
-                    <div class="point-marker" :class="{ 'pulse-radar': isRecentlySeen(vuln.last_seen) }">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-                    </div>
-                    <div class="point-content">
-                      <span class="point-title">Última actividad</span>
-                      <span class="point-time" :title="formatDate(vuln.last_seen)">{{ timeAgo(vuln.last_seen) }}</span>
-                    </div>
-                  </div>
+                <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem;">
+                  <span style="color: #6b7280;">Detectado: <strong>{{ formatDate(vuln.first_seen) }}</strong></span>
+                  <span style="color: #6b7280;">Visto act: <strong>{{ formatDate(vuln.last_seen) }}</strong></span>
                 </div>
               </td>
             </tr>
@@ -336,7 +173,8 @@
         <!-- Controles de Paginación Abajo -->
         <div v-if="totalPages > 1" class="pagination-controls-bottom">
           <div class="pagination-nav" style="margin-left: auto;">
-            <button class="btn-icon-page" :disabled="currentPage === 1" @click="jumpBackward" title="Retroceder 5 páginas" aria-label="Retroceder 5 páginas">
+             <!-- Misma botonera que arriba -->
+            <button class="btn-icon-page" :disabled="currentPage === 1" @click="jumpBackward" title="Retroceder 5 páginas">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 8 12 13 7"></polyline><polyline points="19 17 14 12 19 7"></polyline></svg>
             </button>
             <button class="btn-icon-page" :disabled="currentPage === 1" @click="prevPage" title="Anterior">
@@ -344,12 +182,7 @@
             </button>
             <div class="page-numbers">
               <template v-for="(item, idx) in visiblePages" :key="`bottom-${item}-${idx}`">
-                <button
-                  v-if="typeof item === 'number'"
-                  class="btn-page"
-                  :class="{ 'active': currentPage === item }"
-                  @click="currentPage = item"
-                >
+                <button v-if="typeof item === 'number'" class="btn-page" :class="{ 'active': currentPage === item }" @click="goToPage(item)">
                   {{ item }}
                 </button>
                 <span v-else class="pagination-ellipsis">...</span>
@@ -358,7 +191,7 @@
             <button class="btn-icon-page" :disabled="currentPage === totalPages" @click="nextPage" title="Siguiente">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
-            <button class="btn-icon-page" :disabled="currentPage === totalPages" @click="jumpForward" title="Avanzar 5 páginas" aria-label="Avanzar 5 páginas">
+            <button class="btn-icon-page" :disabled="currentPage === totalPages" @click="jumpForward" title="Avanzar 5 páginas">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 16 12 11 7"></polyline><polyline points="5 17 10 12 5 7"></polyline></svg>
             </button>
           </div>
@@ -368,8 +201,8 @@
           <div class="shield-box">
              <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
           </div>
-          <p style="color: var(--text-main); font-weight: 500; font-size: 1.1rem; margin-bottom: 0.5rem;">No hay conexiones activas</p>
-          <p style="color: var(--text-muted); font-size: 0.9rem;">El sistema no reporta conexiones activas actualmente.</p>
+          <p style="color: var(--text-main); font-weight: 500; font-size: 1.1rem; margin-bottom: 0.5rem;">No hay vulnerabilidades encontradas</p>
+          <p style="color: var(--text-muted); font-size: 0.9rem;">Prueba cambiando los filtros de búsqueda o sincroniza con Wazuh.</p>
         </div>
       </div>
     </div>
@@ -377,168 +210,35 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed, watch, reactive } from 'vue'
+import { ref, onMounted, computed, reactive } from 'vue'
 import vulnService from '../../application/services/vulnService'
 import wazuhService from '../../application/services/wazuhService'
 
+// Estado Principal
 const vulns = ref([])
+const totalVulns = ref(0) // Total reportado por el servidor
 const loading = ref(true)
 const syncing = ref(false)
 const error = ref('')
-const sortKey = ref('last_seen')
-const sortOrder = ref('desc')
 const showFilters = ref(false)
 
-// Paginación
+// Estado de Filtros (Server-Side)
+const connections = ref([])
+const filters = reactive({
+  connection_id: '',
+  agent_name: '',
+  cve_id: '',
+  severity: ''
+})
+
+// Estado de Paginación
 const currentPage = ref(1)
 const itemsPerPage = 50
 const pageJump = 10
 
-// Filter state
-const connections = ref([])
-const agentOptions = ref([])
-const vulnOptions = ref([])
-const packageOptions = ref([])
-const severityOptions = ref([])
-
-const selectedConnection = ref('')
-const selectedAgents = ref([])
-const selectedVulns = ref([])
-const selectedPackages = ref([])
-const selectedSeverities = ref([])
-const scoreMin = ref('')
-const scoreMax = ref('')
-
-// Dropdown state
-const search = reactive({ agent: '', vuln: '', package: '' })
-const dropdowns = reactive({ agents: false, vulns: false, packages: false, severity: false })
-
-// Filtered lists for search
-const filteredAgents = computed(() =>
-  agentOptions.value.filter(agent => agent.toLowerCase().includes(search.agent.toLowerCase()))
-)
-
-const filteredCVEOptions = computed(() =>
-  vulnOptions.value.filter(vuln => vuln.toLowerCase().includes(search.vuln.toLowerCase()))
-)
-
-const filteredPackages = computed(() =>
-  packageOptions.value.filter(pkg => pkg.toLowerCase().includes(search.package.toLowerCase()))
-)
-
-const getSeverityLevel = (s) => {
-  if (!s) return 0
-  const severity = s.toLowerCase()
-  if (severity === 'critical' || severity === 'critica') return 4
-  if (severity === 'high' || severity === 'alta') return 3
-  if (severity === 'medium' || severity === 'media') return 2
-  return 1 // low or unknown
-}
-
-const compareValues = (a, b, key) => {
-  let aVal = a[key]
-  let bVal = b[key]
-
-  if (key === 'first_seen' || key === 'last_seen') {
-    aVal = aVal ? new Date(aVal).getTime() : 0
-    bVal = bVal ? new Date(bVal).getTime() : 0
-    return aVal - bVal
-  } else if (key === 'severity') {
-    aVal = getSeverityLevel(aVal)
-    bVal = getSeverityLevel(bVal)
-    return aVal - bVal
-  } else {
-    aVal = aVal || ''
-    bVal = bVal || ''
-    if (typeof aVal === 'string') {
-      return aVal.toLowerCase().localeCompare(bVal.toLowerCase())
-    }
-    return aVal - bVal
-  }
-}
-
-
-const updateFilterOptions = () => {
-  const agents = new Set()
-  const vulnIds = new Set()
-  const packages = new Set()
-  const severities = new Set()
-
-  vulns.value.forEach(vuln => {
-    if (vuln.agent_name) agents.add(vuln.agent_name)
-    if (vuln.cve_id) vulnIds.add(vuln.cve_id)
-    if (vuln.package_name) packages.add(vuln.package_name)
-    if (vuln.severity) severities.add(vuln.severity.toUpperCase())
-  })
-
-  agentOptions.value = Array.from(agents).sort()
-  vulnOptions.value = Array.from(vulnIds).sort()
-  packageOptions.value = Array.from(packages).sort()
-  severityOptions.value = Array.from(severities).sort((a, b) => {
-    const levelA = getSeverityLevel(a.toLowerCase())
-    const levelB = getSeverityLevel(b.toLowerCase())
-    return levelB - levelA
-  })
-}
-
-const matchesConnection = (vuln) => 
-  !selectedConnection.value || vuln.connection_id === selectedConnection.value
-
-const matchesAgent = (vuln) => 
-  selectedAgents.value.length === 0 || selectedAgents.value.includes(vuln.agent_name)
-
-const matchesVuln = (vuln) => 
-  selectedVulns.value.length === 0 || selectedVulns.value.includes(vuln.cve_id)
-
-const matchesPackage = (vuln) => 
-  selectedPackages.value.length === 0 || selectedPackages.value.includes(vuln.package_name)
-
-const matchesSeverity = (vuln) => {
-  if (selectedSeverities.value.length === 0) return true
-  const vulnSeverity = (vuln.severity || 'UNKNOWN').toUpperCase()
-  return selectedSeverities.value.includes(vulnSeverity)
-}
-
-const matchesScore = (vuln) => {
-  if (scoreMin.value === '' && scoreMax.value === '') return true
-  
-  const score = vuln.score_base
-  if (score === null || score === undefined) return false
-  
-  const minOk = scoreMin.value === '' || score >= scoreMin.value
-  const maxOk = scoreMax.value === '' || score <= scoreMax.value
-  
-  return minOk && maxOk
-}
-
-const filteredVulns = computed(() => {
-  return vulns.value.filter(vuln => {
-    return matchesConnection(vuln) &&
-           matchesAgent(vuln) &&
-           matchesVuln(vuln) &&
-           matchesPackage(vuln) &&
-           matchesSeverity(vuln) &&
-           matchesScore(vuln)
-  })
-})
-
-const sortedVulns = computed(() => {
-  if (!sortKey.value) return filteredVulns.value
-  return [...filteredVulns.value].sort((a, b) => {
-    const cmp = compareValues(a, b, sortKey.value)
-    return sortOrder.value === 'asc' ? cmp : -cmp
-  })
-})
-
-// === LOGICA DE PAGINACION ===
+// Cálculos de Paginación
 const totalPages = computed(() => {
-  return Math.ceil(sortedVulns.value.length / itemsPerPage)
-})
-
-const paginatedVulns = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
-  const end = start + itemsPerPage
-  return sortedVulns.value.slice(start, end)
+  return Math.ceil(totalVulns.value / itemsPerPage) || 1
 })
 
 const visiblePages = computed(() => {
@@ -552,7 +252,7 @@ const visiblePages = computed(() => {
     return pages
   }
 
-  const middleSlots = maxNumericButtons - 2 // Reservamos 1 y ultima pagina.
+  const middleSlots = maxNumericButtons - 2 
   pages.push(1)
 
   let start = Math.max(2, current - Math.floor(middleSlots / 2))
@@ -571,79 +271,82 @@ const visiblePages = computed(() => {
   return pages
 })
 
+// Acciones de Paginación
+const goToPage = (page) => {
+  currentPage.value = page
+  fetchVulns()
+}
+
 const nextPage = () => {
-  if (currentPage.value < totalPages.value) currentPage.value++
+  if (currentPage.value < totalPages.value) {
+    currentPage.value++
+    fetchVulns()
+  }
 }
 
 const prevPage = () => {
-  if (currentPage.value > 1) currentPage.value--
+  if (currentPage.value > 1) {
+    currentPage.value--
+    fetchVulns()
+  }
 }
 
 const jumpBackward = () => {
   currentPage.value = Math.max(1, currentPage.value - pageJump)
+  fetchVulns()
 }
 
 const jumpForward = () => {
   currentPage.value = Math.min(totalPages.value, currentPage.value + pageJump)
+  fetchVulns()
 }
 
-// Al filtrar o ordenar volvemos a la pagina 1
-watch(selectedConnection, () => { currentPage.value = 1 })
-watch(selectedAgents, () => { currentPage.value = 1 })
-watch(selectedVulns, () => { currentPage.value = 1 })
-watch(selectedPackages, () => { currentPage.value = 1 })
-watch(selectedSeverities, () => { currentPage.value = 1 })
-watch(scoreMin, () => { currentPage.value = 1 })
-watch(scoreMax, () => { currentPage.value = 1 })
-watch(sortKey, () => { currentPage.value = 1 })
-watch(sortOrder, () => { currentPage.value = 1 })
-
-
-const sortBy = (key) => {
-  if (sortKey.value !== key) {
-    sortKey.value = key
-    sortOrder.value = 'asc'
-  } else if (sortOrder.value === 'asc') {
-    sortOrder.value = 'desc'
-  } else {
-    sortKey.value = ''
-    sortOrder.value = ''
-  }
-}
-
-const onConnectionChange = () => {
-  // When connection changes, clear dependent filters
-  selectedAgents.value = []
-  selectedVulns.value = []
-  selectedPackages.value = []
-  selectedSeverities.value = []
-  scoreMin.value = ''
-  scoreMax.value = ''
+// Filtros y Peticiones
+const applyFilters = () => {
+  currentPage.value = 1
+  fetchVulns()
 }
 
 const clearFilters = () => {
-  selectedConnection.value = ''
-  selectedAgents.value = []
-  selectedVulns.value = []
-  selectedPackages.value = []
-  selectedSeverities.value = []
-  scoreMin.value = ''
-  scoreMax.value = ''
+  filters.connection_id = ''
+  filters.agent_name = ''
+  filters.cve_id = ''
+  filters.severity = ''
+  applyFilters()
 }
 
+// Fetch principal (con Parámetros GET al Backend)
 const fetchVulns = async () => {
   loading.value = true
   error.value = ''
   try {
-    const res = await vulnService.getVulns()
-    if (res.data && res.data.length > 0) {
-      vulns.value = res.data
-      updateFilterOptions()
-    } else {
-      vulns.value = []
+    // Calculamos el offset (cuántos elementos saltar)
+    const skip = (currentPage.value - 1) * itemsPerPage
+
+    // Limpiar campos vacíos del objeto de filtros
+    const queryParams = {
+      skip: skip,
+      limit: itemsPerPage,
+      include_history: false // Por velocidad no traemos el historial pesado
     }
+
+    if (filters.connection_id) queryParams.connection_id = filters.connection_id
+    if (filters.agent_name) queryParams.agent_name = filters.agent_name
+    if (filters.cve_id) queryParams.cve_id = filters.cve_id
+    if (filters.severity) queryParams.severity = filters.severity
+
+    // Se asume que vulnService.getVulns(params) hace: axios.get('/api/vulns', { params: params })
+    const res = await vulnService.getVulns(queryParams)
+    
+    vulns.value = res.data || []
+    
+    // Extraemos el total de la cabecera (enviada por FastAPI)
+    const headerTotal = res.headers['x-total-count']
+    totalVulns.value = headerTotal ? parseInt(headerTotal, 10) : 0
+
   } catch (err) {
     console.error('Error fetching vulns:', err)
+    error.value = 'Ocurrió un error al cargar las vulnerabilidades.'
   } finally {
     loading.value = false
   }
@@ -664,6 +367,7 @@ const syncVulns = async () => {
   error.value = ''
   try {
     await vulnService.syncVulns()
+    currentPage.value = 1
     await fetchVulns()
   } catch (err) {
     error.value = 'Error durante la sincronización con Wazuh. Verifica tu configuración en Admin Wazuh.'
@@ -672,22 +376,15 @@ const syncVulns = async () => {
   }
 }
 
+
+
+// Utilidades Visuales
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
   const d = new Date(dateString)
   return d.toLocaleDateString('es-ES', { 
-    day: '2-digit', month: 'short', year: 'numeric', 
-    hour: '2-digit', minute: '2-digit' 
+    day: '2-digit', month: 'short', year: 'numeric' 
   })
-}
-
-const isNew = (firstSeenDate) => {
-  if (!firstSeenDate) return false
-  const now = new Date()
-  const firstSeen = new Date(firstSeenDate)
-  const diffTime = Math.abs(now - firstSeen)
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-  return diffDays <= 1
 }
 
 const getSeverityClass = (severity) => {
@@ -696,54 +393,6 @@ const getSeverityClass = (severity) => {
   if (['critical', 'high', 'alta', 'critica'].includes(s)) return 'badge badge-critical'
   if (['medium', 'media'].includes(s)) return 'badge badge-medium'
   return 'badge badge-low'
-}
-
-const getSeverityBadgeClass = (severity) => {
-  const s = severity.toLowerCase()
-  if (['critical', 'critica'].includes(s)) return 'badge-critical'
-  if (['high', 'alta'].includes(s)) return 'badge-high'
-  if (['medium', 'media'].includes(s)) return 'badge-medium'
-  return 'badge-low'
-}
-
-const isRecentlySeen = (lastSeenDate) => {
-  if (!lastSeenDate) return false
-  const now = new Date()
-  const lastSeen = new Date(lastSeenDate)
-  const diffMinutes = Math.floor((now - lastSeen) / (1000 * 60))
-  return diffMinutes <= 60 // Visto en la última hora
-}
-
-const getTimelineProgress = (vuln) => {
-  
-  if (vuln.dwell_time_days !== undefined && vuln.total_age_days !== undefined && vuln.total_age_days > 0) {
-    if (vuln.dwell_time_days === 0) return 0
-    return Math.min(100, Math.max(5, (vuln.dwell_time_days / vuln.total_age_days) * 100))
-  }
-  
-  return 0
-}
-
-const timeAgo = (date) => {
-  if (!date) return 'N/A'
-  const seconds = Math.floor((new Date() - new Date(date)) / 1000)
-  
-  let interval = seconds / 31536000
-  if (interval > 1) return `Hace ${Math.floor(interval)} años`
-  
-  interval = seconds / 2592000
-  if (interval > 1) return `Hace ${Math.floor(interval)} meses`
-  
-  interval = seconds / 86400
-  if (interval > 1) return `Hace ${Math.floor(interval)} días`
-  
-  interval = seconds / 3600
-  if (interval > 1) return `Hace ${Math.floor(interval)} horas`
-  
-  interval = seconds / 60
-  if (interval > 1) return `Hace ${Math.floor(interval)} min`
-  
-  return 'Justo ahora'
 }
 
 onMounted(() => {

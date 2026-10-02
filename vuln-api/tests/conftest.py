@@ -12,13 +12,13 @@ from app.limiter import limiter
 
 limiter.enabled = False
 
-# Base de datos de prueba en memoria (SQLite)
+
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False},  # Necesario solo para SQLite
+    connect_args={"check_same_thread": False}, 
     poolclass=StaticPool, 
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
