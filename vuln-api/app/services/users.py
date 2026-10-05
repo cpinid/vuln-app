@@ -98,7 +98,8 @@ def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue
         return db.query(User).filter(User.username == filterValue).first()
     
     elif filterType == "id":
-        if not filterValue.isdigit():
+        
+        if filterValue is None or not str(filterValue).isdigit():
             return None     
         return db.query(User).filter(User.id == int(filterValue)).first()
     

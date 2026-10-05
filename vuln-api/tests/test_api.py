@@ -214,7 +214,7 @@ def test_get_me_is_active_false_after_deactivation(client, db_session):
 
 def test_create_user(client, db_session):
     _create_user(db_session)
-    res = client.post("/users/management/createUser", json={"username": "nuevo", "password": "pass123"},
+    res = client.post("/users/management/createUser", json={"username": "nuevo", "password": "pass123", "role": "admin"},
                       headers=_get_headers(client))
     assert res.status_code == 200
 
@@ -222,13 +222,13 @@ def test_create_user(client, db_session):
 def test_create_user_duplicate(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
-    client.post("/users/management/createUser", json={"username": "dup", "password": "x"}, headers=headers)
-    res = client.post("/users/management/createUser", json={"username": "dup", "password": "y"}, headers=headers)
+    client.post("/users/management/createUser", json={"username": "dup", "password": "x", "role": "user"}, headers=headers)
+    res = client.post("/users/management/createUser", json={"username": "dup", "password": "y", "role": "user"}, headers=headers)
     assert res.status_code == 400
 
 
 def test_create_user_unauthenticated(client):
-    assert client.post("/users/management/createUser", json={"username": "x", "password": "y"}).status_code == 401
+    assert client.post("/users/management/createUser", json={"username": "x", "password": "y", "role": "user"}).status_code == 401
 
 
 def test_list_users(client, db_session):
@@ -241,7 +241,7 @@ def test_list_users(client, db_session):
 def test_delete_user(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
-    client.post("/users/management/createUser", json={"username": "todelete", "password": "x"}, headers=headers)
+    client.post("/users/management/createUser", json={"username": "todelete", "password": "x", "role": "user"}, headers=headers)
     users = client.get("/users/management/listUsers", headers=headers).json()
     target_id = next(u["id"] for u in users if u["username"] == "todelete")
     assert client.delete(f"/users/management/deleteUser/{target_id}", headers=headers).status_code == 200
