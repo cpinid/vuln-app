@@ -81,11 +81,13 @@ def modifyUser(user_id: int, request: ExistingUserRequest, db: Session = Depends
         user.password_hash = hash_password(request.password)
     else:
         return {"message": "La nueva contraseña debe ser diferente a la anterior"}
-    
-    user.role = request.role
 
+    if(request.role == None or request.role == ""):
+        db.commit()
+        return {"message": "Nombre y/o contrasena y/o modificado con exito"}
+    user.role = request.role
     db.commit()
-    return {"message": "Nombre y/o contrasena modificado con exito"}
+    return {"message": "Nombre y/o contrasena y rol modificado con exito"}
 
 #Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
 def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue: str = None):
