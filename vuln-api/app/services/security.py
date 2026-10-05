@@ -19,3 +19,5 @@ def validate_strong_password(password: str) -> None:
             status_code=400,
             detail=f"La contraseña no es suficientemente robusta: {', '.join(errors)}",
         )
+
+

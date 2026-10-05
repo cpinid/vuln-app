@@ -4,8 +4,7 @@ os.environ["ENCRYPTION_KEY"] = "V3pXU0Y1ZzV3S09SclpIbmVyeXpZREp3Y0p6S2pYUTQ="
 os.environ["SECRET_KEY"] = "supersecret"
 from unittest.mock import patch
 from app.models import User, WazuhConnection, WazuhVulnerability, VulnerabilityHistory
-from app.services.auth import hash_password
-from app.crypto import encrypt
+from app.services.crypto import hash_password, encrypt
 
 
 #helpers
@@ -109,7 +108,7 @@ def test_sync_vulnerabilities_unauthorized(client, db_session):
 
 @patch("app.routers.connections.fetch_all_vulns")
 def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
-    from app.services.auth import hash_password
+    from app.services.crypto import hash_password
     test_user = User(username="admin", password_hash=hash_password("admin"), is_active=True)
     db_session.add(test_user)
     conn = WazuhConnection(

@@ -7,7 +7,7 @@ from app.db import get_db
 from app.models import User, WazuhConnection
 from app.schemas.wazuh import WazuhConnectionRequest
 from app.services.auth import get_current_user
-from app.crypto import encrypt, decrypt
+from app.services.crypto import encrypt, decrypt
 from app.services.wazuh import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection
 
 router = APIRouter(prefix="/wazuh-connections", tags=["Connections"])

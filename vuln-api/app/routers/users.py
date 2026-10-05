@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models import User
 from app.schemas.user import NewUserRequest, UserResponse
-from app.services.auth import get_current_user, hash_password, verificarRol
+from app.services.auth import get_current_user, verificarRol
 from app.services import users as user_service
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -21,15 +21,34 @@ def create_user(request: NewUserRequest, current_user: User = Depends(get_curren
 
 @router.get("/gestion/listarUsuarios", response_model=list[UserResponse])
 def list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    users = user_service.getAllUsers(db)
+    users = user_service.findUserByFilter("all", db, None)
+    if not users:
+        raise HTTPException(status_code=404, detail="No se encontraron usuarios")
     return users
 
 @router.delete("/gestion/eliminarUsuario/{user_id}")
 def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if current_user.id == user_id:
         raise HTTPException(status_code=400, detail="No puedes eliminarte a ti mismo")
+    if not verificarRol(current_user, "admin"):
+        raise HTTPException(status_code=403, detail="No tienes permisos para eliminar usuarios")
+    if not user_service.findUserByFilter("id", db, user_id):
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    else:
+        return user_service.deleteUser(user_id, db)
 
-    return user_service.deleteUser(user_id, db)
+@router.put("/gestion/actualizarMiUsuario/{user_id}")
+def update_user(user_id: int, request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if current_user.id == user_id:
+        return user_service.modifyUser(user_id, request, db)
+    else:
+        raise HTTPException(status_code=403, detail="No tienes permisos para actualizar este usuario")
 
-#@router.put("/gestion/actualizarUsuario/{user_id}")
-#def update_user(user_id: int, request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.put("/gestion/actualizarUsuarioAdmin/{user_id}")
+def update_user_by_admin(user_id: int, request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not verificarRol(current_user, "admin"):
+        raise HTTPException(status_code=403, detail="No tienes permisos para actualizar usuarios")
+    if not user_service.findUserByFilter("id", db, user_id):
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    else:
+        return user_service.modifyUser(user_id, request, db)

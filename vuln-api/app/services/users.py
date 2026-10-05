@@ -1,16 +1,16 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from typing import Optional
-from jose import JWTError, jwt
-from pydantic import BaseModel, ValidationError
+from jose import jwt
+from pydantic import  ValidationError
 from sqlalchemy.orm import Session
 import os
 
 from app.db import get_db
 from app.models import User
-from app.services.auth import get_current_user, hash_password
+from app.services.crypto import hash_password
 from app.schemas.user import NewUserRequest
-from app.schemas.token import TokenPayload, TokenResponse
+from app.schemas.token import TokenPayload
+from app.services.crypto import verify_password
 
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
@@ -25,7 +25,7 @@ ALGORITHM = "HS256"
 #Variable global para definir la ruta de login para el esquema de autenticacion OAuth2
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
-
+#Obtiene el usuario actual que este usando la app, para verificar que sea el quien ahce cambios, etc
 def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)):
     try:
         #Se valida que el payload tenga la estructura correcta y que el token sea valido
@@ -45,11 +45,9 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
     else:
         return user
 
+#Crea un usuario nuevo verificando que no exista alguien del mismo nombre
 def create_user(request: NewUserRequest, db: Session = Depends(get_db)):
-    existing = db.query(User).filter(User.username == request.username).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="El nombre de usuario ya esta ocupado. Elige otro.")
-    else:
+    if not verifyUserName(request.username, db):
         new_user = User(
             username=request.username, 
             password_hash=hash_password(request.password),
@@ -59,17 +57,62 @@ def create_user(request: NewUserRequest, db: Session = Depends(get_db)):
         db.commit()
         db.refresh(new_user)
         return {"message": "Usuario " + new_user.username + " creado con exito"}
+    else:
+        return {"message": "Nombre de usuario ya existe, por favor elegir otro"}
     
+#Permite borrar un usuario existente, esto deberia ser solo para administrador, creo que esta en el endpoint
+def deleteUser(user_id: int, db: Session = Depends(get_db)):
+    user = findUserByFilter("id", db, user_id)
+    db.delete(user)
+    db.commit()
+    return {"message": "Usuario eliminado"}
+
+#Permite modificar al usuario su nombre y/o contrasena, verifica que no sean vacias ni que sean la misma que la anterior
+def modifyUser(user_id: int, request: NewUserRequest, db: Session = Depends(get_db)):
+    user = findUserByFilter("id", db, user_id)
+    if(not verifyUserName(request.username, db) and (request.username != "" or request.username != None)):
+        user.username = request.username
+    else:
+        return {"message": "Nombre de usuario ya existe, por favor elegir otro"}
+    
+    if(not verify_password(request.password, user.password_hash) and (request.password != "" or request.password != None)):
+        user.password_hash = hash_password(request.password)
+    else:
+        return {"message": "La nueva contraseña debe ser diferente a la anterior"}
+    
+    db.commit()
+    return {"message": "Nombre y/o contrasena modificado con exito"}
+
+#Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
+def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue: str = None):
+    if filterType == "all":
+        try:
+            user = getAllUsers()
+        except(ValueError, TypeError):
+            return None
+    elif filterType == "username":
+        try:
+            user = db.query(User).filter(User.username == filterValue).first()
+        except(ValueError, TypeError):
+            return None
+    elif filterType == "id":
+        try:
+            user = db.query(User).filter(User.id == int(filterValue)).first()
+        except(ValueError, TypeError):
+            return None
+    return user
+
+#Verifica si el nombre ingresado ya pertenece a algun usuario de la base de datos, true si existe, false si no
+def verifyUserName(username: str, db: Session = Depends(get_db)):
+    existing = findUserByFilter("username", db, username)
+    if existing.username == username:
+        return True
+    return False
+
+#Obtiene todos los usuarios
 def getAllUsers(db: Session = Depends(get_db)):
     users = db.query(User).all()
     return users
 
-def deleteUser(user_id: int, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.id == user_id).first()
 
-    if not user:
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
-    db.delete(user)
-    db.commit()
-    return {"message": "Usuario eliminado"}

@@ -10,6 +10,7 @@ from app.services.security import validate_strong_password
 from app.services import auth as auth_service
 from app.limiter import limiter # <-- Importar el limitador
 from app.schemas.token import TokenResponse, TokenPayload
+from app.services.auth import firstLogin
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -25,11 +26,8 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     return tokenResponse
 
 @router.post("/change-password")
-def change_password(
-    request: ChangePasswordRequest,
-    current_user: Annotated[User, Depends(auth_service.get_current_user)],
-    db: Session = Depends(get_db),
-):
+def change_password(request: ChangePasswordRequest, current_user: Annotated[User, Depends(auth_service.get_current_user)], db: Session = Depends(get_db)):
+    
     if not auth_service.verify_password(request.old_password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="La contraseña antigua es incorrecta")
     if request.old_password == request.new_password:
@@ -39,11 +37,7 @@ def change_password(
 
     validate_strong_password(request.new_password)
 
-    current_user.password_hash = auth_service.hash_password(request.new_password)
-    current_user.is_active = True 
-    current_user.is_default_password = False
-
-    db.add(current_user)
-    db.commit()
+    if not firstLogin(request.new_password, current_user, db):
+        raise HTTPException(status_code=400, detail="Error al actualizar la contraseña")
 
     return {"message": "Contraseña actualizada exitosamente"}

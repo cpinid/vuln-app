@@ -1,5 +1,6 @@
 import os
 from cryptography.fernet import Fernet
+import bcrypt
 
 # Generar una vez y guardar en .env:  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY")
@@ -13,3 +14,12 @@ def encrypt(value: str) -> str:
 
 def decrypt(value: str) -> str:
     return fernet.decrypt(value.encode()).decode()
+
+#Encripta/haseha la contrasena en bcrypt
+def hash_password(password: str) -> str:
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
+
+#Verifica si la contrasena hasheada es la misma que la ingresada
+def verify_password(plain, hashed):
+    return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
