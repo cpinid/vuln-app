@@ -14,6 +14,7 @@ from app.models.userModel import User
 from app.schemas.token import TokenPayload, TokenResponse
 from app.services.crypto import verify_password, hash_password
 from app.services.users import findUserByFilter
+from app.core.exceptions import InvalidToken, UserNotFoundError, InvalidPasswordError, InvalidError
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
 ALGORITHM = "HS256"
@@ -35,34 +36,26 @@ def create_access_token(payload: TokenPayload, expires_delta: Optional[timedelta
 
 def authenticate_user(db: Session, username: str, password: str):
     user = findUserByFilter("username", db, username)
+
     if not user:
-        return None
+        raise UserNotFoundError(f"No existe el usuario")
     if not verify_password(password, user.password_hash):
-        return None
+        raise InvalidPasswordError(f"Contrasenia invalida o incorrecta")
     if not user.is_active:
-        return None
+        return UserNotFoundError(f"No esta activo el usuario!")
     return user
 
+#Obtiene el usuario actual verificando que el jwt que se envia contenga su id
 def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
-    creds_exc = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Credenciales inválidas",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
     try:
-        #Decodificamos el token y obtenemos el payload junto a su expiracon.
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         tokenData = TokenPayload(**payload)
-    except (JWTError, ValidationError):
-        raise creds_exc
-    #Para verificar si el id es un numero entero valido, ya que el token puede ser manipulado y el sub puede ser cualquier cosa.
-    try:
         user_id = int(tokenData.sub)
-    except (ValueError, TypeError):
-        raise creds_exc
+    except (JWTError, ValidationError, ValueError, TypeError):
+        raise InvalidToken("El token no es valido o ha expirado")
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
-        raise creds_exc
+        raise UserNotFoundError("El usuario asociado al token no existe")
     return user
 
 #Verifica si el rol enviado en el jwt es el mismo rol del usuario
@@ -72,10 +65,13 @@ def verificarRol(user: User, rolAVerificar: str):
     return user.role.lower() == rolAVerificar.lower()
 
 def firstLogin(new_password: str, current_user: User, db: Session):
-    current_user.password_hash = hash_password(new_password)
-    current_user.is_active = True 
-    current_user.is_default_password = False
-    db.add(current_user)
-    db.commit()
-    db.refresh(current_user)
-    return True
+    try:
+        current_user.password_hash = hash_password(new_password)
+        current_user.is_active = True 
+        current_user.is_default_password = False
+        db.add(current_user)
+        db.commit()
+        db.refresh(current_user)
+        return True
+    except:
+        raise InvalidError(f"Ocurrio un error al actualizar la contrasenia")

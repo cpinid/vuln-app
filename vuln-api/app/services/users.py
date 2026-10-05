@@ -12,7 +12,7 @@ from app.services.crypto import hash_password
 from app.schemas.user import NewUserRequest, ExistingUserRequest
 from app.schemas.token import TokenPayload
 from app.services.crypto import verify_password
-from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken
+from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken, RoleCantDo, UserIsSame
 
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
@@ -28,7 +28,7 @@ ALGORITHM = "HS256"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 #Obtiene el usuario actual que este usando la app, para verificar que sea el quien ahce cambios, etc
-def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)):
+def get_current_user(db: Session, token: str = Depends(oauth2_scheme)):
     try:
         #Se valida que el payload tenga la estructura correcta y que el token sea valido
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -42,7 +42,7 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
         return user
 
 #Crea un usuario nuevo verificando que no exista alguien del mismo nombre
-def create_user(request: NewUserRequest, db: Session = Depends(get_db)):
+def create_user(request: NewUserRequest, db: Session):
     if not verifyUserName(request.username, db):
         new_user = User(
             username=request.username, 
@@ -58,7 +58,9 @@ def create_user(request: NewUserRequest, db: Session = Depends(get_db)):
         raise UsernameAlreadyExistsError(f"Nombre de usuario ya existe, crea uno con otro nombre")
     
 #Permite borrar un usuario existente, esto deberia ser solo para administrador, creo que esta en el endpoint
-def deleteUser(user_id: int, db: Session = Depends(get_db)):
+def deleteUser(user_id: int, db: Session, current_user: User):
+    if(user_id == current_user.id):
+        raise UserIsSame(f"No puedes eliminarte a ti mismo!")
     user = findUserByFilter("id", db, user_id)
     if not user:
         raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
@@ -67,7 +69,13 @@ def deleteUser(user_id: int, db: Session = Depends(get_db)):
     return {"message": "Usuario eliminado"}
 
 #Permite modificar al usuario su nombre y/o contrasena, verifica que no sean vacias ni que sean la misma que la anterior
-def modifyUser(user_id: int, request: ExistingUserRequest, db: Session = Depends(get_db)):
+def modifyUser(user_id: int, request: ExistingUserRequest, db: Session, current_user: User):
+    if current_user.role != "admin" and current_user.id != user_id:
+        raise RoleCantDo(f"No tienes permisos para modificar este usuario")
+    
+    if request.role is not None and current_user.role != "admin":
+        raise RoleCantDo(f"Solo un administrador puede modificar roles")
+    
     user = findUserByFilter("id", db, user_id)
 
     if not user:
@@ -83,11 +91,11 @@ def modifyUser(user_id: int, request: ExistingUserRequest, db: Session = Depends
             raise InvalidPasswordError(f"La nueva contraseña debe ser distinta a la anterior")
         user.password_hash = hash_password(request.password)
         
-    if(request.role):
+    if(request.role and current_user.role == "admin"):
          user.role = request.role
     db.commit()
     db.refresh(user)
-    return {"message": "Usuario modificado con exito"}
+    return user
 
 #Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
 def findUserByFilter(filterType: str, db: Session, filterValue: str = None):

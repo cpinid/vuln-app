@@ -1,12 +1,12 @@
 # app/routers/users.py
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.db import get_db
 from app.models.userModel import User
 from app.schemas.user import NewUserRequest, UserResponse, ExistingUserRequest
-from app.services.auth import get_current_user, verificarRol
+from app.services.auth import get_current_user
 from app.services import users as user_service
-from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken, RoleCantDo, UserIsSame
+from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidToken, RoleCantDo, UserIsSame
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -19,18 +19,28 @@ def get_user_me(current_user: User = Depends(get_current_user)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(err)
         )
+    except InvalidToken as err:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(err)
+        )
 
-@router.post("/management/createUser")
-def create_user(request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Dependse(get_db)):
+@router.post("/management/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def create_user(request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
         return user_service.create_user(request, db)
-    except (UsernameAlreadyExistsError, RoleCantDo) as err:
+    except UsernameAlreadyExistsError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(err)
         )
+    except RoleCantDo as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(err)
+        )
 
-@router.get("/management/listUsers", response_model=list[UserResponse])
+@router.get("/management/users", response_model=list[UserResponse])
 def list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
         return user_service.findUserByFilter("all", db, None)
@@ -39,11 +49,11 @@ def list_users(current_user: User = Depends(get_current_user), db: Session = Dep
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(err)
         )
-@router.delete("/management/deleteUser/{user_id}")
+@router.delete("/management/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        user_service.deleteUser(user_id, db)
-    except (RoleCantDo, UserIsSame) as err:
+        user_service.deleteUser(user_id, db, current_user)
+    except UserIsSame as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(err)
@@ -53,22 +63,33 @@ def delete_user(user_id: int, current_user: User = Depends(get_current_user), db
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(err)
         )
+    except RoleCantDo as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(err)
+        )
 
-@router.put("/management/updateMyUser/{user_id}")
-def update_user(user_id: int, request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@router.put("/me", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
+def update_user(request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return user_service.modifyUser(user_id, request, db)
-    except 
-    if current_user.id == user_id:
-        return user_service.modifyUser(user_id, request, db)
-    else:
-        raise HTTPException(status_code=403, detail="No tienes permisos para actualizar este usuario")
+        return user_service.modifyUser(current_user.id, request, db, current_user)
+    except RoleCantDo as err:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(err)
+        )
 
-@router.put("/management/UpdateUserAdmin/{user_id}")
+@router.put("/management/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
 def update_user_by_admin(user_id: int, request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not verificarRol(current_user, "admin"):
-        raise HTTPException(status_code=403, detail="No tienes permisos para actualizar usuarios")
-    if not user_service.findUserByFilter("id", db, user_id):
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    else:
-        return user_service.modifyUser(user_id, request, db)
+    try:
+        return user_service.modifyUser(user_id, request, db, current_user)
+    except RoleCantDo as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err)
+        )
+    except UserNotFoundError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err)
+        )

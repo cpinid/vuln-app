@@ -1,6 +1,6 @@
 # app/services/security.py
 import re
-from fastapi import HTTPException
+from app.core.exceptions import InvalidNewPassword
 
 def validate_strong_password(password: str) -> None:
     errors = []
@@ -15,9 +15,4 @@ def validate_strong_password(password: str) -> None:
     if not re.search(r"[!@#$%^&*(),.?\":{}|<>_\-]", password):
         errors.append("al menos un carácter especial (!@#$%^&*...)")
     if errors:
-        raise HTTPException(
-            status_code=400,
-            detail=f"La contraseña no es suficientemente robusta: {', '.join(errors)}",
-        )
-
-
+        raise InvalidNewPassword(f"La contraseña no es suficientemente robusta: {', '.join(errors)}")

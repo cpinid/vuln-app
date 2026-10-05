@@ -25,6 +25,7 @@ class ChangePasswordRequest(BaseModel):
     confirm_password: str 
 
 class ExistingUserRequest(BaseModel):
+    id: int
     username: str
     password: str
     role: str

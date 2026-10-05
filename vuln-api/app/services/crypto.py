@@ -2,6 +2,7 @@
 import os
 from cryptography.fernet import Fernet
 import bcrypt
+from app.core.exceptions import InvalidPasswordError
 
 # Generar una vez y guardar en .env:  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY")
@@ -23,4 +24,7 @@ def hash_password(password: str) -> str:
 
 #Verifica si la contrasena hasheada es la misma que la ingresada
 def verify_password(plain, hashed):
-    return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
+    try:
+        return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
+    except:
+        raise InvalidPasswordError(f"La contrasenia no es correcta")
