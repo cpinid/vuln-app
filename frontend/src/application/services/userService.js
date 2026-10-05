@@ -6,23 +6,23 @@ const userService = {
   },
 
   getUsers: async () => {
-    return apiClient.get('/users/gestion/listarUsuarios');
+    return apiClient.get('/users/management/listUsers');
   },
 
   createUser: async (userData) => {
-    return apiClient.post('/users/gestion/crearUsuario', userData);
+    return apiClient.post('/users/management/createUser', userData);
   },
 
   deleteUser: async (userId) => {
-    return apiClient.delete(`/users/gestion/eliminarUsuario/${userId}`);
+    return apiClient.delete(`/users/management/deleteUser/${userId}`);
   },
 
   updateMyUser: async (userId, userData) => {
-    return apiClient.put(`/users/gestion/actualizarMiUsuario/${userId}`, userData);
+    return apiClient.put(`/users/management/updateMyUser/${userId}`, userData);
   },
 
   updateUserByAdmin: async (userId, userData) => {
-    return apiClient.put(`/users/gestion/actualizarUsuarioAdmin/${userId}`, userData);
+    return apiClient.put(`/users/management/updateUserByAdmin/${userId}`, userData);
   }
 };
 
