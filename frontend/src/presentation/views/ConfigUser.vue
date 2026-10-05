@@ -2,8 +2,8 @@
   <div class="fade-in">
     <div class="header-actions">
       <div>
-        <h1 class="title">Administradores</h1>
-        <p class="subtitle" style="margin-bottom:0">Visualiza y registra nuevos usuarios con acceso a la plataforma.</p>
+        <h1 class="title">Gestión de Usuarios</h1>
+        <p class="subtitle" style="margin-bottom:0">Visualiza y registra nuevos usuarios y administradores.</p>
       </div>
       <div>
         <button class="btn btn-primary" @click="openAddModal">
@@ -11,7 +11,7 @@
             <line x1="12" y1="5" x2="12" y2="19"></line>
             <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
-          Añadir nuevo administrador
+          Añadir nuevo usuario
         </button>
       </div>
     </div>
@@ -20,15 +20,16 @@
 
       <div class="card" style="padding: 0;">
         <div class="table-wrapper">
-          <div v-if="loadingUsers" class="empty-state" style="padding: 3rem;">
+          <div v-if="loadingUsers && !isSilentLoading" class="empty-state" style="padding: 3rem;">
             <svg class="spin" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
-            <p>Cargando administradores...</p>
+            <p>Cargando usuarios...</p>
           </div>
-          <table v-else-if="users.length > 0" aria-label="Lista de usuarios administradores">
+          <table v-else-if="users.length > 0" aria-label="Lista de usuarios">
             <thead>
               <tr>
-                <th style="width:20%;">ID</th>
-                <th style="width:70%;">Nombre de usuario</th>
+                <th style="width:15%;">ID</th>
+                <th style="width:45%;">Nombre de usuario</th>
+                <th style="width:30%;">Rol</th>
                 <th style="width:10%;"></th>
               </tr>
             </thead>
@@ -36,6 +37,11 @@
               <tr v-for="user in users" :key="user.id">
                 <td>{{ user.id }}</td>
                 <td class="font-medium text-black">{{ user.username }}</td>
+                <td>
+                  <span :class="['badge', user.role === 'admin' ? 'badge-primary' : 'badge-secondary']">
+                    {{ translateRole(user.role) }}
+                  </span>
+                </td>
                 <td style="text-align: right;">
                   <button class="btn-icon btn-icon-danger" @click="deleteUserAdmin(user.id)" title="Eliminar">
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
@@ -46,8 +52,8 @@
           </table>
           <div v-else class="empty-state" style="padding: 4rem 2rem;">
             <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
-            <p style="color: var(--text-main); font-weight: 500; font-size: 1.1rem; margin-bottom: 0.5rem;">Cero administradores</p>
-            <p style="color: var(--text-muted); font-size: 0.9rem;">Agrega un administrador para visualizarlo aquí.</p>
+            <p style="color: var(--text-main); font-weight: 500; font-size: 1.1rem; margin-bottom: 0.5rem;">Cero usuarios</p>
+            <p style="color: var(--text-muted); font-size: 0.9rem;">Agrega un usuario para visualizarlo aquí.</p>
           </div>
         </div>
       </div>
@@ -57,7 +63,7 @@
     <div v-if="showAddModal" class="modal-overlay" @click.self="closeModal">
       <div class="modal-content card fade-in">
         <div class="card-header" style="margin-bottom: 1.5rem; padding-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
-          <h2 class="title" style="font-size: 1.25rem;">Añadir nuevo administrador</h2>
+          <h2 class="title" style="font-size: 1.25rem;">Añadir nuevo usuario</h2>
           <button type="button" class="btn-close" @click="closeModal">&times;</button>
         </div>
         
@@ -76,6 +82,14 @@
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
               <input type="password" v-model="newUser.password" class="form-input" required placeholder="••••••••">
             </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Rol del usuario</label>
+            <select v-model="newUser.role" class="form-input" required style="padding-left: 1rem;">
+              <option value="user">Usuario</option>
+              <option value="admin">Administrador</option>
+            </select>
           </div>
 
           <div v-if="error" class="alert alert-danger fade-in">
@@ -103,14 +117,24 @@ import Swal from 'sweetalert2'
 
 const users = ref([])
 const loadingUsers = ref(false)
+const isSilentLoading = ref(false)
 const usersError = ref('')
 
 const showAddModal = ref(false)
-const newUser = ref({ username: '', password: '' })
+const newUser = ref({ username: '', password: '', role: 'user' })
 const error = ref('')
 const loading = ref(false)
 
-const fetchUsers = async () => {
+// Función para traducir el rol a texto amigable
+const translateRole = (role) => {
+  if (role === 'admin') return 'Administrador'
+  if (role === 'user') return 'Usuario'
+  return role || 'Usuario' // fallback por si viene vacío
+}
+
+// Se agrega el parámetro "silent" para actualizar sin mostrar el spinner visual
+const fetchUsers = async (silent = false) => {
+  isSilentLoading.value = silent
   loadingUsers.value = true
   usersError.value = ''
   try {
@@ -121,23 +145,19 @@ const fetchUsers = async () => {
     else if (res.data && Array.isArray(res.data.data)) allUsers = res.data.data
     else allUsers = res.data
 
-    // Filtramos para mostrar únicamente a los administradores en esta vista
-    // Ajusta 'rol' o 'role' dependiendo de cómo esté definido en tu UserResponse del backend
-    users.value = allUsers.filter(user => user.rol === 'admin' || user.role === 'admin')
-    
-    // Si la lista de admins queda vacía pero hay usuarios, y tu API no devuelve el rol,
-    // puedes comentar el filter anterior y usar la línea de abajo:
-    // users.value = allUsers 
+    // Quitamos el filtro para que cargue tanto 'admin' como 'user'
+    users.value = allUsers
     
   } catch (err) {
-    usersError.value = 'No se pudieron cargar los administradores.'
+    usersError.value = 'No se pudieron cargar los usuarios.'
   } finally {
     loadingUsers.value = false
+    isSilentLoading.value = false
   }
 }
 
 const openAddModal = () => {
-  newUser.value = { username: '', password: '' }
+  newUser.value = { username: '', password: '', role: 'user' }
   error.value = ''
   showAddModal.value = true
 }
@@ -145,7 +165,7 @@ const openAddModal = () => {
 const closeModal = () => {
   showAddModal.value = false
   error.value = ''
-  newUser.value = { username: '', password: '' }
+  newUser.value = { username: '', password: '', role: 'user' }
 }
 
 const handleAddUser = async () => {
@@ -159,22 +179,26 @@ const handleAddUser = async () => {
   }
   
   try {
-    // Se envía el rol "admin" junto con el request para que el backend lo registre correctamente
     await userService.createUser({
       username: newUser.value.username.trim(),
       password: newUser.value.password.trim(),
-      rol: 'admin' // Asegúrate de que esto coincida con el schema NewUserRequest de FastAPI
+      role: newUser.value.role 
     })
 
     closeModal()
-    fetchUsers()
+    
+    // Llamamos a fetchUsers en modo silent para que se actualice inmediatamente en pantalla sin parpadeos
+    await fetchUsers(true)
+    
     Swal.fire({
       title: '¡Éxito!',
-      text: 'Administrador creado correctamente.',
+      text: 'Usuario creado correctamente.',
       icon: 'success',
       background: 'var(--bg-panel)',
       color: 'var(--text-main)',
-      confirmButtonColor: 'var(--primary)'
+      confirmButtonColor: 'var(--primary)',
+      timer: 2000,
+      showConfirmButton: false
     })
   } catch (err) {
     if (err.response && err.response.data.detail) {
@@ -189,7 +213,7 @@ const handleAddUser = async () => {
 
 const deleteUserAdmin = async (id) => {
   const result = await Swal.fire({
-    title: '¿Eliminar administrador?',
+    title: '¿Eliminar usuario?',
     text: 'Esta acción no se puede deshacer.',
     icon: 'warning',
     showCancelButton: true,
@@ -204,19 +228,22 @@ const deleteUserAdmin = async (id) => {
   if(result.isConfirmed) {
     try {
       await userService.deleteUser(id)
-      fetchUsers()
+      // Actualizamos silenciosamente también al eliminar
+      await fetchUsers(true)
       Swal.fire({
         title: '¡Eliminado!',
-        text: 'El administrador ha sido eliminado.',
+        text: 'El usuario ha sido eliminado.',
         icon: 'success',
         background: 'var(--bg-panel)',
         color: 'var(--text-main)',
-        confirmButtonColor: 'var(--primary)'
+        confirmButtonColor: 'var(--primary)',
+        timer: 1500,
+        showConfirmButton: false
       })
     } catch (err) {
       Swal.fire({
         title: 'Error',
-        text: err.response?.data?.detail || 'Error al eliminar el administrador.',
+        text: err.response?.data?.detail || 'Error al eliminar el usuario.',
         icon: 'error',
         background: 'var(--bg-panel)',
         color: 'var(--text-main)',
@@ -239,17 +266,35 @@ onMounted(() => {
 .input-icon { position: relative; }
 .input-icon .icon { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
 .input-icon .form-input { padding-left: 3rem; }
+
+/* Estilos para los Badges (Etiquetas de Rol) */
+.badge {
+  padding: 0.25rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  display: inline-block;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.badge-primary {
+  background-color: var(--primary-glow, rgba(59, 130, 246, 0.1));
+  color: var(--primary, #3b82f6);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+}
+.badge-secondary {
+  background-color: rgba(107, 114, 128, 0.1);
+  color: var(--text-muted, #6b7280);
+  border: 1px solid rgba(107, 114, 128, 0.2);
+}
+
 .alert { padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.5rem; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
 .alert-danger { color: var(--danger); background-color: var(--danger-bg); border: 1px solid rgba(239, 68, 68, 0.3); }
-.alert-success { color: var(--success); background-color: var(--success-bg); border: 1px solid rgba(16, 185, 129, 0.3); }
 .font-medium { font-weight: 500; }
 .text-black { color: var(--text-main); font-weight: 400; }
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 3rem; color: var(--text-muted); }
-.btn-success { background-color: var(--success); color: white; display: flex; align-items: center; gap: 0.5rem; border-color: var(--success); }
-.btn-success:hover { background-color: #0c9f6e; }
 .btn-outline { background-color: transparent; border: 1px solid var(--border); color: var(--text-main); padding: 0.5rem 1rem; border-radius: var(--radius-sm); cursor: pointer; font-size: 0.9rem; transition: all 0.2s ease; }
 .btn-outline:hover { background-color: var(--bg-hover); border-color: var(--text-muted); }
-.badge-success { background-color: var(--success-bg); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.3); }
 .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; backdrop-filter: blur(2px); }
 .modal-content { width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; position: relative; padding: 2rem; }
 .btn-close { background: none; border: none; font-size: 2rem; line-height: 1; cursor: pointer; color: var(--text-muted); transition: color 0.2s; }
