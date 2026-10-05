@@ -17,8 +17,14 @@ class UserResponse(BaseModel):
 class NewUserRequest(BaseModel):
     username: str
     password: str
+    role: str
 
 class ChangePasswordRequest(BaseModel):
     old_password: str
     new_password: str
     confirm_password: str 
+
+class ExistingUserRequest(BaseModel):
+    username: str
+    password: str
+    role: str

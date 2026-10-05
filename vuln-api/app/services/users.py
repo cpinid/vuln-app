@@ -9,7 +9,7 @@ import os
 from app.db import get_db
 from app.models.userModel import User
 from app.services.crypto import hash_password
-from app.schemas.user import NewUserRequest
+from app.schemas.user import NewUserRequest, ExistingUserRequest
 from app.schemas.token import TokenPayload
 from app.services.crypto import verify_password
 
@@ -52,6 +52,7 @@ def create_user(request: NewUserRequest, db: Session = Depends(get_db)):
         new_user = User(
             username=request.username, 
             password_hash=hash_password(request.password),
+            role = request.role,
             is_default_password=True,
         )
         db.add(new_user)
@@ -69,7 +70,7 @@ def deleteUser(user_id: int, db: Session = Depends(get_db)):
     return {"message": "Usuario eliminado"}
 
 #Permite modificar al usuario su nombre y/o contrasena, verifica que no sean vacias ni que sean la misma que la anterior
-def modifyUser(user_id: int, request: NewUserRequest, db: Session = Depends(get_db)):
+def modifyUser(user_id: int, request: ExistingUserRequest, db: Session = Depends(get_db)):
     user = findUserByFilter("id", db, user_id)
     if(not verifyUserName(request.username, db) and (request.username != "" or request.username != None)):
         user.username = request.username
@@ -81,13 +82,15 @@ def modifyUser(user_id: int, request: NewUserRequest, db: Session = Depends(get_
     else:
         return {"message": "La nueva contraseña debe ser diferente a la anterior"}
     
+    user.role = request.role
+
     db.commit()
     return {"message": "Nombre y/o contrasena modificado con exito"}
 
 #Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
 def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue: str = None):
     if filterType == "all":
-        return getAllUsers()
+        return getAllUsers(db)
         
     elif filterType == "username":
         return db.query(User).filter(User.username == filterValue).first()
