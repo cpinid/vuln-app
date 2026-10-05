@@ -18,22 +18,23 @@ from app.models import User
 async def lifespan(app: FastAPI):
     # 1. Crear tablas en la BD
     Base.metadata.create_all(bind=engine)
-    
+
     # 2. Crear usuario admin default si no existe
     with SessionLocal() as db:
         if not db.query(User).filter(User.username == "admin").first():
             print("Creando usuario admin default...")
             db.add(User(
-                username="admin", 
-                password_hash=hash_password("admin"), 
+                username="admin",
+                password_hash=hash_password("admin"),
                 is_active=True,
-                is_default_password=True
+                is_default_password=True,
+                role="admin",
             ))
             db.commit()
     yield
 
 app = FastAPI(
-    title="Vulnerability Aggregator API", 
+    title="Vulnerability Aggregator API",
     root_path="/api",
     lifespan=lifespan
 )
@@ -45,7 +46,7 @@ app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost", 
+        "http://localhost",
         "https://localhost",
         "http://127.0.0.1",
         "https://127.0.0.1"
