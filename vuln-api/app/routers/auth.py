@@ -10,7 +10,6 @@ from app.services.security import validate_strong_password
 from app.services import auth as auth_service
 from app.limiter import limiter # <-- Importar el limitador
 from app.schemas.token import TokenResponse, TokenPayload
-
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 @router.post("/login", response_model=TokenResponse)
@@ -36,7 +35,7 @@ def change_password(request: ChangePasswordRequest, current_user: Annotated[User
 
     validate_strong_password(request.new_password)
 
-    if not firstLogin(request.new_password, current_user, db):
+    if not auth_service.firstLogin(request.new_password, current_user, db):
         raise HTTPException(status_code=400, detail="Error al actualizar la contraseña")
 
     return {"message": "Contraseña actualizada exitosamente"}
