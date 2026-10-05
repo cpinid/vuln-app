@@ -214,7 +214,7 @@ def test_get_me_is_active_false_after_deactivation(client, db_session):
 
 def test_create_user(client, db_session):
     _create_user(db_session)
-    res = client.post("/users/gestion/crearUsuario", json={"username": "nuevo", "password": "pass123"},
+    res = client.post("/users/management/createUser", json={"username": "nuevo", "password": "pass123"},
                       headers=_get_headers(client))
     assert res.status_code == 200
 
@@ -222,18 +222,18 @@ def test_create_user(client, db_session):
 def test_create_user_duplicate(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
-    client.post("/users/gestion/crearUsuario", json={"username": "dup", "password": "x"}, headers=headers)
-    res = client.post("/users/gestion/crearUsuario", json={"username": "dup", "password": "y"}, headers=headers)
+    client.post("/users/management/createUser", json={"username": "dup", "password": "x"}, headers=headers)
+    res = client.post("/users/management/createUser", json={"username": "dup", "password": "y"}, headers=headers)
     assert res.status_code == 400
 
 
 def test_create_user_unauthenticated(client):
-    assert client.post("/users/gestion/crearUsuario", json={"username": "x", "password": "y"}).status_code == 401
+    assert client.post("/users/management/createUser", json={"username": "x", "password": "y"}).status_code == 401
 
 
 def test_list_users(client, db_session):
     _create_user(db_session)
-    res = client.get("/users/gestion/listarUsuarios", headers=_get_headers(client))
+    res = client.get("/users/management/listUsers", headers=_get_headers(client))
     assert res.status_code == 200
     assert any(u["username"] == "admin" for u in res.json())
 
@@ -241,22 +241,22 @@ def test_list_users(client, db_session):
 def test_delete_user(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
-    client.post("/users/gestion/crearUsuario", json={"username": "todelete", "password": "x"}, headers=headers)
-    users = client.get("/users/gestion/listarUsuarios", headers=headers).json()
+    client.post("/users/management/createUser", json={"username": "todelete", "password": "x"}, headers=headers)
+    users = client.get("/users/management/listUsers", headers=headers).json()
     target_id = next(u["id"] for u in users if u["username"] == "todelete")
-    assert client.delete(f"/users/gestion/eliminarUsuario/{target_id}", headers=headers).status_code == 200
+    assert client.delete(f"/users/management/deleteUser/{target_id}", headers=headers).status_code == 200
 
 
 def test_delete_self_forbidden(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
     me = client.get("/users/me", headers=headers).json()
-    assert client.delete(f"/users/gestion/eliminarUsuario/{me['id']}", headers=headers).status_code == 400
+    assert client.delete(f"/users/management/deleteUser/{me['id']}", headers=headers).status_code == 400
 
 
 def test_delete_nonexistent_user(client, db_session):
     _create_user(db_session)
-    assert client.delete("/users/gestion/eliminarUsuario/9999", headers=_get_headers(client)).status_code == 404
+    assert client.delete("/users/management/deleteUser/9999", headers=_get_headers(client)).status_code == 404
 
 
 # wazuh connections
