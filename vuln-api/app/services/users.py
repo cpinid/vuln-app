@@ -12,6 +12,7 @@ from app.services.crypto import hash_password
 from app.schemas.user import NewUserRequest, ExistingUserRequest
 from app.schemas.token import TokenPayload
 from app.services.crypto import verify_password
+from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken
 
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
@@ -33,16 +34,10 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         tokenData = TokenPayload.model_validate(payload)
     except(jwt.PyJWTError, ValidationError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token no valido",
-        )
+        raise InvalidToken(f"Token invalido o expirado")
     user = db.query(User).filter(User.id == int(tokenData.sub)).first()
     if not user:
-        raise HTTPException(
-            status_code=404,
-            detail="Usuario no encontrado",
-        )
+        raise UserNotFoundError(f"Usuario no encontrado")
     else:
         return user
 
@@ -60,11 +55,13 @@ def create_user(request: NewUserRequest, db: Session = Depends(get_db)):
         db.refresh(new_user)
         return {"message": "Usuario " + new_user.username + " creado con exito"}
     else:
-        return {"message": "Nombre de usuario ya existe, por favor elegir otro"}
+        raise UsernameAlreadyExistsError(f"Nombre de usuario ya existe, crea uno con otro nombre")
     
 #Permite borrar un usuario existente, esto deberia ser solo para administrador, creo que esta en el endpoint
 def deleteUser(user_id: int, db: Session = Depends(get_db)):
     user = findUserByFilter("id", db, user_id)
+    if not user:
+        raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
     db.delete(user)
     db.commit()
     return {"message": "Usuario eliminado"}
@@ -72,25 +69,28 @@ def deleteUser(user_id: int, db: Session = Depends(get_db)):
 #Permite modificar al usuario su nombre y/o contrasena, verifica que no sean vacias ni que sean la misma que la anterior
 def modifyUser(user_id: int, request: ExistingUserRequest, db: Session = Depends(get_db)):
     user = findUserByFilter("id", db, user_id)
-    if(not verifyUserName(request.username, db) and (request.username != "" or request.username != None)):
-        user.username = request.username
-    else:
-        return {"message": "Nombre de usuario ya existe, por favor elegir otro"}
-    
-    if(not verify_password(request.password, user.password_hash) and (request.password != "" or request.password != None)):
-        user.password_hash = hash_password(request.password)
-    else:
-        return {"message": "La nueva contraseña debe ser diferente a la anterior"}
 
-    if(request.role == None or request.role == ""):
-        db.commit()
-        return {"message": "Nombre y/o contrasena y/o modificado con exito"}
-    user.role = request.role
+    if not user:
+        raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
+    
+    if(request.username):
+        if verifyUserName(request.username, db, exclude_id = user.id):
+            raise UsernameAlreadyExistsError(f"Ya existe un usuario con ese nombre")
+        user.username = request.username
+    
+    if(request.password):
+        if verify_password(request.password, user.password_hash):
+            raise InvalidPasswordError(f"La nueva contraseña debe ser distinta a la anterior")
+        user.password_hash = hash_password(request.password)
+        
+    if(request.role):
+         user.role = request.role
     db.commit()
-    return {"message": "Nombre y/o contrasena y rol modificado con exito"}
+    db.refresh(user)
+    return {"message": "Usuario modificado con exito"}
 
 #Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
-def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue: str = None):
+def findUserByFilter(filterType: str, db: Session, filterValue: str = None):
     if filterType == "all":
         return getAllUsers(db)
         
@@ -98,7 +98,6 @@ def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue
         return db.query(User).filter(User.username == filterValue).first()
     
     elif filterType == "id":
-        
         if filterValue is None or not str(filterValue).isdigit():
             return None     
         return db.query(User).filter(User.id == int(filterValue)).first()
@@ -106,13 +105,15 @@ def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue
     return None
 
 #Verifica si el nombre ingresado ya pertenece a algun usuario de la base de datos, true si existe, false si no
-def verifyUserName(username: str, db: Session = Depends(get_db)):
+def verifyUserName(username: str, db: Session, exclude_user: int = None):
     existing = findUserByFilter("username", db, username)
     if not existing:
         return False
-    if existing.username == username:
-        return True
-    return False
+    
+    if exclude_user is not None and existing.id == exclude_user:
+        return False
+    
+    return True
 
 #Obtiene todos los usuarios
 def getAllUsers(db: Session = Depends(get_db)):
