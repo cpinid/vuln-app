@@ -115,9 +115,20 @@ const fetchUsers = async () => {
   usersError.value = ''
   try {
     const res = await userService.getUsers()
-    if (Array.isArray(res.data)) users.value = res.data
-    else if (res.data && Array.isArray(res.data.data)) users.value = res.data.data
-    else users.value = res.data
+    
+    let allUsers = []
+    if (Array.isArray(res.data)) allUsers = res.data
+    else if (res.data && Array.isArray(res.data.data)) allUsers = res.data.data
+    else allUsers = res.data
+
+    // Filtramos para mostrar únicamente a los administradores en esta vista
+    // Ajusta 'rol' o 'role' dependiendo de cómo esté definido en tu UserResponse del backend
+    users.value = allUsers.filter(user => user.rol === 'admin' || user.role === 'admin')
+    
+    // Si la lista de admins queda vacía pero hay usuarios, y tu API no devuelve el rol,
+    // puedes comentar el filter anterior y usar la línea de abajo:
+    // users.value = allUsers 
+    
   } catch (err) {
     usersError.value = 'No se pudieron cargar los administradores.'
   } finally {
@@ -148,18 +159,28 @@ const handleAddUser = async () => {
   }
   
   try {
+    // Se envía el rol "admin" junto con el request para que el backend lo registre correctamente
     await userService.createUser({
       username: newUser.value.username.trim(),
-      password: newUser.value.password.trim()
+      password: newUser.value.password.trim(),
+      rol: 'admin' // Asegúrate de que esto coincida con el schema NewUserRequest de FastAPI
     })
 
     closeModal()
     fetchUsers()
+    Swal.fire({
+      title: '¡Éxito!',
+      text: 'Administrador creado correctamente.',
+      icon: 'success',
+      background: 'var(--bg-panel)',
+      color: 'var(--text-main)',
+      confirmButtonColor: 'var(--primary)'
+    })
   } catch (err) {
     if (err.response && err.response.data.detail) {
       error.value = err.response.data.detail
     } else {
-      error.value = 'Error al crear el usuario. Asegúrate de que no exista.'
+      error.value = 'Error al crear el usuario. Asegúrate de que no exista o de tener los permisos.'
     }
   } finally {
     loading.value = false
