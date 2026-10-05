@@ -4,13 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request # <-- Importar Re
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.db import get_db
-from app.models import User
+from app.models.userModel import User
 from app.schemas.user import ChangePasswordRequest
 from app.services.security import validate_strong_password
 from app.services import auth as auth_service
 from app.limiter import limiter # <-- Importar el limitador
 from app.schemas.token import TokenResponse, TokenPayload
-from app.services.auth import firstLogin
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 

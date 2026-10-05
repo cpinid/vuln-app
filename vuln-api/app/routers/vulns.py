@@ -6,7 +6,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import func
 from app.db import get_db, SessionLocal
-from app.models import User, WazuhConnection, WazuhVulnerability
+from app.models.wazuhVulnerabilityModel import WazuhVulnerability
+from app.models.userModel import User
+from app.models.wazuhConnection import WazuhConnection
 from app.services.auth import get_current_user
 from app.services.crypto import decrypt
 from app.services.wazuh import process_wazuh_vulnerabilities, fetch_all_vulns

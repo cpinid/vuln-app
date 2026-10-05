@@ -1,10 +1,12 @@
+# app/routers/connections.py
 import os
 from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 from app.db import get_db
-from app.models import User, WazuhConnection
+from app.models.userModel import User
+from app.models.wazuhConnection import WazuhConnection
 from app.schemas.wazuh import WazuhConnectionRequest
 from app.services.auth import get_current_user
 from app.services.crypto import encrypt, decrypt

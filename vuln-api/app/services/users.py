@@ -1,3 +1,4 @@
+# app/services/users.py
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 import os
 
 from app.db import get_db
-from app.models import User
+from app.models.userModel import User
 from app.services.crypto import hash_password
 from app.schemas.user import NewUserRequest
 from app.schemas.token import TokenPayload
@@ -86,25 +87,23 @@ def modifyUser(user_id: int, request: NewUserRequest, db: Session = Depends(get_
 #Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
 def findUserByFilter(filterType: str, db: Session = Depends(get_db), filterValue: str = None):
     if filterType == "all":
-        try:
-            user = getAllUsers()
-        except(ValueError, TypeError):
-            return None
+        return getAllUsers()
+        
     elif filterType == "username":
-        try:
-            user = db.query(User).filter(User.username == filterValue).first()
-        except(ValueError, TypeError):
-            return None
+        return db.query(User).filter(User.username == filterValue).first()
+    
     elif filterType == "id":
-        try:
-            user = db.query(User).filter(User.id == int(filterValue)).first()
-        except(ValueError, TypeError):
-            return None
-    return user
+        if not filterValue.isdigit():
+            return None     
+        return db.query(User).filter(User.id == int(filterValue)).first()
+    
+    return None
 
 #Verifica si el nombre ingresado ya pertenece a algun usuario de la base de datos, true si existe, false si no
 def verifyUserName(username: str, db: Session = Depends(get_db)):
     existing = findUserByFilter("username", db, username)
+    if not existing:
+        return False
     if existing.username == username:
         return True
     return False

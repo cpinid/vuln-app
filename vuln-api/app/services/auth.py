@@ -1,4 +1,4 @@
-# app/auth.py
+# app/services/auth.py
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -10,11 +10,10 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import User
+from app.models.userModel import User
 from app.schemas.token import TokenPayload, TokenResponse
-from app.services.crypto import verify_password
+from app.services.crypto import verify_password, hash_password
 from app.services.users import findUserByFilter
-from app.services.crypto import hash_password
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
 ALGORITHM = "HS256"

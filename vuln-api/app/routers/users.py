@@ -1,7 +1,8 @@
+# app/routers/users.py
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db import get_db
-from app.models import User
+from app.models.userModel import User
 from app.schemas.user import NewUserRequest, UserResponse
 from app.services.auth import get_current_user, verificarRol
 from app.services import users as user_service

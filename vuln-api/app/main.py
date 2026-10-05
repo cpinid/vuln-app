@@ -1,9 +1,9 @@
 # app/main.py
+import app.models
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.db import Base, engine, SessionLocal
-from app.models import User
 from app.services.crypto import hash_password
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -12,6 +12,7 @@ from app.limiter import limiter
 
 # Importar routers
 from app.routers import auth, users, connections, vulns
+from app.models import User
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

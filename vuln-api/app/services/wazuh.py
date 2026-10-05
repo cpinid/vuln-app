@@ -1,9 +1,10 @@
+# app/services/wazuh.py
 from datetime import datetime, timezone
 import os
 from urllib.parse import urlparse, quote
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from app.models import WazuhVulnerability, VulnerabilityHistory
+from app.models.wazuhVulnerabilityModel import WazuhVulnerability
+from app.models.vulnerabilityHistory import VulnerabilityHistory
 import base64
 import requests
 

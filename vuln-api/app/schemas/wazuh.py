@@ -1,3 +1,4 @@
+# app/schemas/wazuh.py
 from pydantic import BaseModel
 
 class WazuhConnectionRequest(BaseModel):
