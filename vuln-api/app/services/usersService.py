@@ -82,7 +82,7 @@ def modifyUser(user_id: int, request: ExistingUserRequest, db: Session, current_
         raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
     
     if(request.username):
-        if verifyUserName(request.username, db, exclude_id = user.id):
+        if verifyUserName(request.username, db, user_id):
             raise UsernameAlreadyExistsError(f"Ya existe un usuario con ese nombre")
         user.username = request.username
     

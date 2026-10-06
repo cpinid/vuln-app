@@ -7,7 +7,7 @@ from app.models.userModel import User
 from app.schemas.userSchema import NewUserRequest, UserResponse, ExistingUserRequest
 from app.services.authService import get_current_user
 from app.services.usersService import createUser, findUserByFilter, deleteUser, modifyUser
-from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidToken, RoleCantDo, UserIsSame
+from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidToken, RoleCantDo, UserIsSame, InvalidPasswordError
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -81,6 +81,21 @@ def update_user(request: ExistingUserRequest, current_user: User = Depends(get_c
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(err)
         )
+    except InvalidPasswordError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err)
+        )
+    except UserNotFoundError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err)
+        )
+    except UsernameAlreadyExistsError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err)
+        )
 #Modifica un usuario por un [Rol], este puede modificar cosas de otro usuario mientras no se borre a el mismo
 @router.put("/management/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
 def update_user_by_admin(user_id: int, request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -91,8 +106,18 @@ def update_user_by_admin(user_id: int, request: ExistingUserRequest, current_use
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(err)
         )
+    except InvalidPasswordError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err)
+        )
     except UserNotFoundError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err)
+        )
+    except UsernameAlreadyExistsError as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(err)
         )
