@@ -22,6 +22,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
+#Se crea el jwt para poder verificar el usuario activo
 def create_access_token(payload: TokenPayload, expires_delta: Optional[timedelta] = None) -> TokenResponse:
     #Convertimos el modelo a dict excluyendo campos none para poder asignarlo al payload del token
     to_encode = payload.model_dump(exclude_unset=True, exclude={"exp"})
@@ -61,6 +62,7 @@ def verificarRol(user: User, rolAVerificar: str):
         return False
     return user.role.lower() == rolAVerificar.lower()
 
+#Funcion que verifica el primer login del usuario, permitiendole cambiar su clave y activando la cuenta
 def firstLogin(new_password: str, current_user: User, db: Session):
     if current_user.is_active:
         raise InvalidError(f"Usted ya tiene su cuenta activa! no tiene permitido estar aqui")

@@ -20,6 +20,7 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute") 
+#Login comun y corriente, genera el jwt usado para recoger la id del usuario
 def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)) -> TokenResponse:
     try:
         user = authenticate_user(db, form_data.username, form_data.password)
@@ -37,6 +38,7 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
             detail=str(err)
         )
 
+#Se llega a este post solo 1 vez, para cambiar la contrasenia cuando el usuario tiene la cuenta inactiva y es su primera vez logeandose
 @router.post("/change-password", response_model=UserResponse)
 def change_password(request: ChangePasswordRequest, current_user: Annotated[User, Depends(get_current_user)], db: Session = Depends(get_db)):
     if(request.old_password == request.new_password):

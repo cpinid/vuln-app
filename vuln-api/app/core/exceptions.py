@@ -1,5 +1,7 @@
 # app/core/exceptions.py
 
+#Lista de excepciones propias creadas para poder mantener el codigo fuera de ligarse con FASTAPI
+#Por lo tanto puede ser porteado a otra sin problemas
 class UserNotFoundError(Exception):
     """Lanzada cuando un usuario no existe en la base de datos."""
     pass

@@ -12,6 +12,7 @@ from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, I
 router = APIRouter(prefix="/users", tags=["Users"])
 
 @router.get("/me", response_model=UserResponse)
+#Obtiene el usuario que esta usando la plataforma gracias al jwt
 def get_user_me(current_user: User = Depends(get_current_user)):
     try:
         return current_user
@@ -25,7 +26,7 @@ def get_user_me(current_user: User = Depends(get_current_user)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(err)
         )
-
+#Un [Rol] crea un usuario que estara inactivo hasta que inicie sesion, puede elegir el rol nombre y pass momentanea
 @router.post("/management/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def create_user(request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
@@ -40,7 +41,7 @@ def create_user(request: NewUserRequest, current_user: User = Depends(get_curren
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(err)
         )
-
+#Obtiene la lista completa de usuarios existentes
 @router.get("/management/users", response_model=list[UserResponse])
 def list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
@@ -50,6 +51,7 @@ def list_users(current_user: User = Depends(get_current_user), db: Session = Dep
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(err)
         )
+#Se borra a un usuario, solo [Rol] puede borrar usuarios (se espera que admin)
 @router.delete("/management/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
@@ -69,7 +71,7 @@ def delete_user(user_id: int, current_user: User = Depends(get_current_user), db
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(err)
         )
-
+#Modifica el usuario de un... usuario, o sea, a el mismo
 @router.put("/me", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
 def update_user(request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
@@ -79,7 +81,7 @@ def update_user(request: ExistingUserRequest, current_user: User = Depends(get_c
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(err)
         )
-
+#Modifica un usuario por un [Rol], este puede modificar cosas de otro usuario mientras no se borre a el mismo
 @router.put("/management/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
 def update_user_by_admin(user_id: int, request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:

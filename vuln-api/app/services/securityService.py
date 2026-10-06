@@ -3,6 +3,7 @@ import re
 
 from app.core.exceptions import InvalidNewPassword
 
+#Valida la "fuerza" de la contrasena, se va armando el string que se enviara a mostrar
 def validate_strong_password(password: str) -> None:
     errors = []
     if len(password) < 8:

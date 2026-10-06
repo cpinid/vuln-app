@@ -33,16 +33,19 @@ async def lifespan(app: FastAPI):
             db.commit()
     yield
 
+#Inicializa la app con fastapi
 app = FastAPI(
     title="Vulnerability Aggregator API",
     root_path="/api",
     lifespan=lifespan
 )
 
+#LImitador para limitar la cantidad de peticiones en x tiempo
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 
+#Permisos de cors para direcciones ips
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
