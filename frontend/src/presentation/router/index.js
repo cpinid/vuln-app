@@ -6,6 +6,7 @@ import ConfigWazuh from '../views/ConfigWazuh.vue'
 import Timeline from '../views/Timeline.vue'
 import ChangePassword from '../views/ChangePassword.vue'
 import NotFound from '../views/NotFound.vue'
+import Profile from '../views/Profile.vue'
 import userService from '../../application/services/userService'
 
 
@@ -18,6 +19,7 @@ const routes = [
   { path: '/config-wazuh', name: 'ConfigWazuh', component: ConfigWazuh, meta: { requiresAuth: true } },
   { path: '/change-password', name: 'ChangePassword', component: ChangePassword, meta: { requiresAuth: true } },
   { path: '/:pathMatch(.*)*', name: 'NotFound', component: NotFound },
+  { path: '/profile', name: 'Profile', component: Profile, meta: { requiresAuth: true } }
 ]
 
 const router = createRouter({
