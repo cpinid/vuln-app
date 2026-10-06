@@ -2,7 +2,7 @@
 import re
 import base64
 from app.core.exceptions import InvalidNewPassword, DomainNotFound
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
 #Valida la "fuerza" de la contrasena, se va armando el string que se enviara a mostrar
 def validate_strong_password(password: str) -> None:
@@ -38,4 +38,9 @@ def get_auth_header(user: str, password: str):
     encoded_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
     return {"Authorization": f"Basic {encoded_auth}", 
             "Content-Type": "application/json"}
+
+def getWazuhUrl(indexer_url: str, wzU: str, wzP: str):
+    parsed = urlparse(indexer_url)
+    safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
+    return safe_base_url
 

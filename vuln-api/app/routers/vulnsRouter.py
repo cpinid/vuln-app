@@ -46,6 +46,7 @@ def _sync_all_connections():
         for conn in conns:
             sync_state["current_connection"] = conn.name
             try:
+                #REVISAR
                 raw_vulns = fetch_all_vulns(
                     conn.indexer_url,
                     conn.wazuh_user,
