@@ -1,71 +1,72 @@
 # app/routers/connections.py
 import os
 from urllib.parse import urlparse
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
 from app.db import get_db
 from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
-from app.schemas.wazuhSchema import WazuhConnectionRequest
+from app.schemas.wazuhSchema import WazuhConnectionRequest, WazuhConnectionResponse
 from app.services.authService import get_current_user
 from app.services.cryptoService import encrypt, decrypt
-from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection
+from app.services.dbService import guardarConexionDB
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection, getAllWazuhConnectionsInDb
+from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLError, ConnectionTimeoutError, DatabaseError
 
 router = APIRouter(prefix="/wazuh-connections", tags=["Connections"])
 
-CONNECTION_NOT_FOUND = "Conexión no encontrada"
+CONNECTION_NOT_FOUND = "Conexión no encontrada"#???? para que fue esto, que innecesario
 DOMAINS_ALLOWLIST = os.getenv("DOMAINS_ALLOWLIST","localhost").split(",")
 
-@router.get("")
+#Lista las conexiones establecidas a wazuh guardadas en la base de datos
+@router.get("", response_model=list[WazuhConnectionResponse], status_code=status.HTTP_200_OK)
 def list_connections(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    conns = db.query(WazuhConnection).all()
-    return [
-        {
-            "id": c.id,
-            "name": c.name,
-            "indexer_url": c.indexer_url,
-            "wazuh_user": c.wazuh_user,
-            "is_active": c.is_active,
-            "tested": c.tested,
-            "last_tested_at": c.last_tested_at,
-            "last_test_ok": c.last_test_ok,
-        }
-        for c in conns
-    ]
+    try:
+        return getAllWazuhConnectionsInDb(db)
+    except NotFoundInDb as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err)
+        )
 
-@router.post("", status_code=201)
-def create_connection(
-    request: WazuhConnectionRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
+ #Crea la conexion con el servidor de wazuh, para ello verifica:
+ # 1- Si existe ya la conexion con el mismo nombre
+ # 2- Testea si se puede establecer la conexion con el servidor de wazuh
+ # 3 - Guarda las credenciales y datos del servidor wazuh en la base de datos   
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_connection(request: WazuhConnectionRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if db.query(WazuhConnection).filter(WazuhConnection.name == request.name).first():
         raise HTTPException(status_code=400, detail="Ya existe una conexión con ese nombre")
-
-    hostname = urlparse(request.indexer_url).hostname
-    if hostname not in DOMAINS_ALLOWLIST:
-        raise HTTPException(status_code=400, detail="El dominio del indexador no está en la lista de permitidos")
-
-    ok = test_connection(request.indexer_url, request.wazuh_user, request.wazuh_password)
+    
+    try:
+        ok = test_connection(request.indexer_url, request.wazuh_user, request.wazuh_password)
+    except(InvalidError, SSLError, ConnectionError, DomainNotFound, ValueError) as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err)
+        )
+    except ConnectionTimeoutError as err:
+        raise HTTPException(
+            status_code=status.HTTP_408_REQUEST_TIMEOUT,
+            detail=str(err)
+        )
     if not ok:
-        raise HTTPException(status_code=400, detail="No se pudo establecer conexión con el indexador Wazuh")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No se pudo autenticar con el servidor Wazuh (credenciales o permisos inválidos)"
+        )
+    try:
+        wazuh_id = guardarConexionDB(request, db)
+    except DatabaseError as err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(err)
+        )
+    return {"message": "Conexión creada", "id": wazuh_id}
 
-    conn = WazuhConnection(
-        name=request.name,
-        indexer_url=request.indexer_url,
-        wazuh_user=request.wazuh_user,
-        wazuh_password=encrypt(request.wazuh_password),
-        tested=True,
-        last_tested_at=func.now(),
-        last_test_ok=True,
-    )
-    db.add(conn)
-    db.commit()
-    db.refresh(conn)
-    return {"message": "Conexión creada", "id": conn.id}
-
+#Revisar
 @router.put("/{conn_id}")
 def update_connection(
     conn_id: int,
@@ -89,6 +90,7 @@ def update_connection(
     db.commit()
     return {"message": "Conexión actualizada"}
 
+#REvisar
 @router.delete("/{conn_id}")
 def delete_connection(
     conn_id: int,
@@ -121,6 +123,7 @@ def test_wazuh_connection(
 
     return {"ok": ok, "message": "Conexión exitosa" if ok else "No se pudo conectar"}
 
+#Revisar
 @router.post("/{conn_id}/sync")
 def sync_connection(
     conn_id: int,

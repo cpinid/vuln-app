@@ -26,3 +26,18 @@ class InvalidError(Exception):
 class UserIsSame(Exception):
     """Lanzada cuando un usuario intenta realizar una acción prohibida sobre sí mismo (ej. auto-eliminarse)."""
     pass
+class NotFoundInDb(Exception):
+    """Lanzada cuando se va a buscar informacion a la base de datos y no hay nada"""
+    pass
+class DomainNotFound(Exception):
+    """Lanzada cuando alguno de los dominios permitidos no fue encontrado"""
+    pass
+class ConnectionTimeoutError(Exception):
+    """Lanzada cuando se finaliza el tiempo de espera para una peticion de conexion"""
+    pass
+class SSLError(Exception):
+    """Lanzada cuando hay un error en la validacion de certificados SSL"""
+    pass
+class DatabaseError(Exception):
+    """Lanzada cuando la base de datos sufre un error y no se puede guardar los datos"""
+    pass

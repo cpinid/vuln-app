@@ -1,7 +1,8 @@
 # app/services/security.py
 import re
-
-from app.core.exceptions import InvalidNewPassword
+import base64
+from app.core.exceptions import InvalidNewPassword, DomainNotFound
+from urllib.parse import urlparse
 
 #Valida la "fuerza" de la contrasena, se va armando el string que se enviara a mostrar
 def validate_strong_password(password: str) -> None:
@@ -18,3 +19,23 @@ def validate_strong_password(password: str) -> None:
         errors.append("al menos un carácter especial (!@#$%^&*...)")
     if errors:
         raise InvalidNewPassword(f"La contraseña no es suficientemente robusta: {', '.join(errors)}")
+
+#Verifica si el dominio ingresado se encuentra en los dominios asignados en el .env
+def verifyDomain(indexer_url: str, Domains: set[str]) -> bool:
+    hostname = urlparse(indexer_url).hostname
+
+    if not hostname:
+        raise ValueError(f"URL invalida o sin hostname: {indexer_url}")
+    
+    if hostname.lower() not in Domains:
+        raise DomainNotFound(f"El dominio del indexador no está en la lista de permitidos")
+    else:
+        return True
+
+#Genera encabezados con autenticacion http
+def get_auth_header(user: str, password: str):
+    auth_str = f"{user}:{password}"
+    encoded_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
+    return {"Authorization": f"Basic {encoded_auth}", 
+            "Content-Type": "application/json"}
+

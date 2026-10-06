@@ -9,13 +9,17 @@ from sqlalchemy.orm import Session
 
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
 from app.models.vulnerabilityHistory import VulnerabilityHistory
+from app.models.wazuhConnection import WazuhConnection
+from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLError, ConnectionTimeoutError
+from app.services.securityService import verifyDomain, get_auth_header
 
 
 
 VULN_INDEX = "wazuh-states-vulnerabilities-*"
 VERIFY_SSL = os.getenv("VERIFY_SSL", "True").lower() == "true"
-DOMAINS_ALLOWLIST = os.getenv("DOMAINS_ALLOWLIST", "localhost").split(",")
-
+raw_allowlist = os.getenv("DOMAINS_ALLOWLIST", "localhost")
+DOMAINS_ALLOWLIST = {d.strip().lower() for d in raw_allowlist.split(",") if d.strip()}
+#revisar
 def _handle_existing_vuln(db: Session, existing: WazuhVulnerability, vuln: dict) -> None:
     if existing.status == "RESOLVED":
         existing.status = "ACTIVE"
@@ -65,7 +69,7 @@ def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: s
         ) for vid in missing_list
     ]
     db.add_all(history_batch)
-
+#revisar
 def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> int:
     count = 0
     seen_vuln_ids = set()
@@ -172,18 +176,9 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
 
     _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
     return count
-
-def is_safe_url(url: str) -> bool:
-    hostname = urlparse(url).hostname
-    return hostname in DOMAINS_ALLOWLIST
-
-def get_auth_header(user, password):
-    auth_str = f"{user}:{password}"
-    encoded_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
-    return {"Authorization": f"Basic {encoded_auth}", "Content-Type": "application/json"}
-
+#Revisar
 def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
-    if not is_safe_url(indexer_url):
+    if not (indexer_url):
         raise ValueError(f"URL no permitida: {indexer_url}")
         
     parsed = urlparse(indexer_url)
@@ -236,14 +231,33 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
             except Exception as e:
                 print(f"Error limpiando scroll: {e}")
 
+#TEstea si se puede establecer conexion con el servidor de wazuh
+#1- Verifica si el dominio esta en la lista de dominios
+#2- Intenta generar la cabezera del http
+#3- Se genera la cabezera del http y se intenta acceder a ella, si puede, la devuelve + 200, si no, excepciones
 def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> bool:
-    if not is_safe_url(indexer_url):
-        return False
+    verifyDomain(indexer_url, DOMAINS_ALLOWLIST)
     try:
         parsed = urlparse(indexer_url)
         safe_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
         headers = get_auth_header(wazuh_user, wazuh_password)
+    except Exception as exc:
+        raise InvalidError(f"Error al procesar la url o credenciales") from exc
+    
+    try:
         resp = requests.get(safe_url, headers=headers, verify=VERIFY_SSL, timeout=10)
         return resp.status_code == 200
-    except Exception:
-        return False
+    except requests.exceptions.Timeout as exc:
+        raise ConnectionTimeoutError(f"Tiempo de espera agotado al conectar con Wazuh: {exc}") from exc
+    except requests.exceptions.SSLError as exc:
+        raise SSLError(f"Error de validación de certificado SSL: {exc} ") from exc
+    except requests.exceptions.RequestException as exc:
+        raise ConnectionError(f"Fallo al conectar con el servidor: {exc}") from exc
+
+#Obtiene todas las conecciones que estan guardadas en la base de datos, 
+# solo del wazuh y sus agentes, no las vulnerabilidades como tal
+def getAllWazuhConnectionsInDb(db: Session):
+    try:
+        return db.query(WazuhConnection).all()
+    except:
+        raise NotFoundInDb(f"No se han encontrado conexiones en la base de datos")
