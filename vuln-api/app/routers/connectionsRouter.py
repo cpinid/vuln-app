@@ -4,13 +4,14 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
+
 from app.db import get_db
 from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
-from app.schemas.wazuh import WazuhConnectionRequest
-from app.services.auth import get_current_user
-from app.services.crypto import encrypt, decrypt
-from app.services.wazuh import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection
+from app.schemas.wazuhSchema import WazuhConnectionRequest
+from app.services.authService import get_current_user
+from app.services.cryptoService import encrypt, decrypt
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection
 
 router = APIRouter(prefix="/wazuh-connections", tags=["Connections"])
 

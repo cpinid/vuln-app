@@ -1,5 +1,6 @@
 # app/services/security.py
 import re
+
 from app.core.exceptions import InvalidNewPassword
 
 def validate_strong_password(password: str) -> None:

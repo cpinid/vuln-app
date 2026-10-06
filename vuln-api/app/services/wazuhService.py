@@ -1,12 +1,15 @@
 # app/services/wazuh.py
-from datetime import datetime, timezone
 import os
-from urllib.parse import urlparse, quote
-from sqlalchemy.orm import Session
-from app.models.wazuhVulnerabilityModel import WazuhVulnerability
-from app.models.vulnerabilityHistory import VulnerabilityHistory
 import base64
 import requests
+
+from datetime import datetime, timezone
+from urllib.parse import urlparse, quote
+from sqlalchemy.orm import Session
+
+from app.models.wazuhVulnerabilityModel import WazuhVulnerability
+from app.models.vulnerabilityHistory import VulnerabilityHistory
+
 
 
 VULN_INDEX = "wazuh-states-vulnerabilities-*"

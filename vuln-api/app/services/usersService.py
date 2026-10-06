@@ -1,17 +1,17 @@
 # app/services/users.py
+import os
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt
 from pydantic import  ValidationError
 from sqlalchemy.orm import Session
-import os
 
 from app.db import get_db
 from app.models.userModel import User
-from app.services.crypto import hash_password
-from app.schemas.user import NewUserRequest, ExistingUserRequest
-from app.schemas.token import TokenPayload
-from app.services.crypto import verify_password
+from app.services.cryptoService import hash_password, verify_password
+from app.schemas.userSchema import NewUserRequest, ExistingUserRequest
+from app.schemas.tokenSchema import TokenPayload
 from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken, RoleCantDo, UserIsSame
 
 
@@ -42,7 +42,7 @@ def get_current_user(db: Session, token: str = Depends(oauth2_scheme)):
         return user
 
 #Crea un usuario nuevo verificando que no exista alguien del mismo nombre
-def create_user(request: NewUserRequest, db: Session):
+def createUser(request: NewUserRequest, db: Session):
     if not verifyUserName(request.username, db):
         new_user = User(
             username=request.username, 
@@ -53,7 +53,7 @@ def create_user(request: NewUserRequest, db: Session):
         db.add(new_user)
         db.commit()
         db.refresh(new_user)
-        return {"message": "Usuario " + new_user.username + " creado con exito"}
+        return new_user
     else:
         raise UsernameAlreadyExistsError(f"Nombre de usuario ya existe, crea uno con otro nombre")
     

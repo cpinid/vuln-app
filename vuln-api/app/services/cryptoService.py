@@ -1,7 +1,8 @@
 #app/services/crypto.py
 import os
-from cryptography.fernet import Fernet
 import bcrypt
+from cryptography.fernet import Fernet
+
 from app.core.exceptions import InvalidPasswordError
 
 # Generar una vez y guardar en .env:  python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"

@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.userModel import User
-from app.schemas.token import TokenPayload, TokenResponse
-from app.services.crypto import verify_password, hash_password
-from app.services.users import findUserByFilter
+from app.schemas.tokenSchema import TokenPayload, TokenResponse
+from app.services.cryptoService import verify_password, hash_password
+from app.services.usersService import findUserByFilter
 from app.core.exceptions import InvalidToken, UserNotFoundError, InvalidPasswordError, InvalidError
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
@@ -36,13 +36,10 @@ def create_access_token(payload: TokenPayload, expires_delta: Optional[timedelta
 
 def authenticate_user(db: Session, username: str, password: str):
     user = findUserByFilter("username", db, username)
-
     if not user:
         raise UserNotFoundError(f"No existe el usuario")
     if not verify_password(password, user.password_hash):
         raise InvalidPasswordError(f"Contrasenia invalida o incorrecta")
-    if not user.is_active:
-        return UserNotFoundError(f"No esta activo el usuario!")
     return user
 
 #Obtiene el usuario actual verificando que el jwt que se envia contenga su id
@@ -65,6 +62,8 @@ def verificarRol(user: User, rolAVerificar: str):
     return user.role.lower() == rolAVerificar.lower()
 
 def firstLogin(new_password: str, current_user: User, db: Session):
+    if current_user.is_active:
+        raise InvalidError(f"Usted ya tiene su cuenta activa! no tiene permitido estar aqui")
     try:
         current_user.password_hash = hash_password(new_password)
         current_user.is_active = True 
@@ -72,6 +71,6 @@ def firstLogin(new_password: str, current_user: User, db: Session):
         db.add(current_user)
         db.commit()
         db.refresh(current_user)
-        return True
+        return current_user
     except:
         raise InvalidError(f"Ocurrio un error al actualizar la contrasenia")

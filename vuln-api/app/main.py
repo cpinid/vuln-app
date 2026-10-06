@@ -1,17 +1,17 @@
 # app/main.py
-import app.models
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.db import Base, engine, SessionLocal
-from app.services.crypto import hash_password
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from app.limiter import limiter
 
+from app.db import Base, engine, SessionLocal
+from app.services.cryptoService import hash_password
+from app.limiter import limiter
 # Importar routers
-from app.routers import auth, users, connections, vulns
+from app.routers import authRouter, usersRouter, connectionsRouter, vulnsRouter
+import app.models
 from app.models import User
 
 @asynccontextmanager
@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
             db.add(User(
                 username="admin",
                 password_hash=hash_password("admin"),
-                is_active=True,
+                is_active=False,
                 is_default_password=True,
                 role="admin",
             ))
@@ -57,7 +57,7 @@ app.add_middleware(
 )
 
 # Registrar rutas
-app.include_router(auth.router)
-app.include_router(users.router)
-app.include_router(connections.router)
-app.include_router(vulns.router)
+app.include_router(authRouter.router)
+app.include_router(usersRouter.router)
+app.include_router(connectionsRouter.router)
+app.include_router(vulnsRouter.router)
