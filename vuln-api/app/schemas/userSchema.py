@@ -4,14 +4,14 @@ from pydantic import BaseModel, ConfigDict
 
 
 class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     username: str
     role: str
     is_active: bool
     created_at: datetime
     is_default_password: bool
-    class Config:
-        model_config = ConfigDict(from_attributes=True)
 
 class NewUserRequest(BaseModel):
     username: str

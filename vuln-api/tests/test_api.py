@@ -298,7 +298,7 @@ def test_create_connection_fails_when_unreachable(mock_test, client, db_session,
     payload = {"name": "bad", "indexer_url": "https://wazuh.local:9200", "wazuh_user": "u", "wazuh_password": "p"}
     res = client.post("/wazuh-connections", json=payload, headers=_get_headers(client))
     assert res.status_code == 400
-    assert "No se pudo establecer conexión" in res.json()["detail"]
+    assert "No se pudo autenticar con el servidor Wazuh" in res.json()["detail"]
     mock_test.assert_called_once()
 
 

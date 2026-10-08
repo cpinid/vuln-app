@@ -94,6 +94,7 @@ def test_test_connection_failure(mock_get):
 @patch("app.services.wazuhService.requests.get")
 def test_test_connection_exception(mock_get):
     mock_get.side_effect = requests.exceptions.ConnectionError("Connection Refused")
-    
-    result = wazuhService.test_connection("http://localhost", "user", "pass")
-    assert result is False
+
+    # test_connection ahora lanza ConnectionError en vez de devolver False
+    with pytest.raises(ConnectionError):
+        wazuhService.test_connection("http://localhost", "user", "pass")

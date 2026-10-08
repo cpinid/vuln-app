@@ -26,7 +26,9 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
 
     # 1.2 Migración (hypertables, índices y funciones)
-    if MIGRATION_FILE.exists():
+    # Solo PostgreSQL: el SQL usa TimescaleDB y tipos que SQLite no soporta
+    # (en los tests se corre con SQLite en memoria).
+    if engine.dialect.name == "postgresql" and MIGRATION_FILE.exists():
         with engine.begin() as conn:
             conn.exec_driver_sql(MIGRATION_FILE.read_text())
 
