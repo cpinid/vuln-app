@@ -1,11 +1,13 @@
 services:
   db:
     container_name: vulnapp-db
-    image: postgres:15
+    #image: postgres:15
+    image: timescale/timescaledb:latest-pg15
     env_file:
       - .env
     volumes:
       - postgres_api_data:/var/lib/postgresql/data
+      - ./db-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s

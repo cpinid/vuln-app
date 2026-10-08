@@ -9,15 +9,26 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.db import Base, engine, SessionLocal
 from app.services.cryptoService import hash_password
 from app.limiter import limiter
+
+from pathlib import Path
+from sqlalchemy import text
+
 # Importar routers
 from app.routers import authRouter, usersRouter, connectionsRouter, vulnsRouter
 import app.models
 from app.models import User
 
+MIGRATION_FILE = Path(__file__).resolve().parent.parent / "migrations" / "20-post-schema.sql"
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 1. Crear tablas en la BD
     Base.metadata.create_all(bind=engine)
+
+    # 1.2 Migración (hypertables, índices y funciones)
+    if MIGRATION_FILE.exists():
+        with engine.begin() as conn:
+            conn.exec_driver_sql(MIGRATION_FILE.read_text())
 
     # 2. Crear usuario admin default si no existe
     with SessionLocal() as db:
