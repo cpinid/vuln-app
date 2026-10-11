@@ -20,6 +20,25 @@
     </div>
 
     <form @submit.prevent="handleChangePassword" class="mt-4">
+    <div class="form-group">
+        <label class="form-label">Nombre de usuario</label>
+            <div class="input-icon">
+                <!-- Ícono de usuario -->
+                <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                    <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+                <input 
+                type="text" 
+                v-model="newUsername" 
+                class="form-input" 
+                required 
+                placeholder="Ingresa tu nuevo usuario"
+                autocomplete="username"
+                >
+        </div>
+    </div>
+        
       <!-- Nueva Contraseña -->
       <div class="form-group">
         <label class="form-label">Nueva Contraseña</label>

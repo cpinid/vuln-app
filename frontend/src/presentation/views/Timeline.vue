@@ -2,8 +2,8 @@
   <div class="fade-in timeline-view">
     <div class="header-actions">
       <div>
-        <h1 class="title">Linea del tiempo</h1>
-        <p class="subtitle">Vista infografica con linea continua y slots con o sin cambios.</p>
+        <h1 class="title">Línea del tiempo</h1>
+        <p class="subtitle">Historial de persistencia y reactivación de vulnerabilidades.</p>
       </div>
     </div>
 
@@ -29,29 +29,11 @@
       @set-period="setPeriod"
       @build="buildTimeline"
     />
-
-    <TimelineKpiStrip
-      :has-built="hasBuilt"
-      :painted-count="paintedCount"
-      :latest-snap="latestSnap"
-    />
-
-    <TimelineCanvas
-      v-if="hasBuilt && visibleSlots.length > 0"
-      :all-slots="allSlots"
-      :visible-slots="visibleSlots"
-      :painted-count="paintedCount"
-      :year-label="yearLabel"
-      :active-zoom="activeZoom"
-      :can-move-left="canMoveLeft"
-      :can-move-right="canMoveRight"
-      :can-zoom-in="canZoomIn"
-      :can-zoom-out="canZoomOut"
-      @move-left="moveLeft"
-      @move-right="moveRight"
-      @zoom-in="zoomIn"
-      @zoom-out="zoomOut"
-      @open-slot="openModal"
+    <TimelineGanttView
+      v-if="timelineRows.length > 0"
+      :items="timelineRows"
+      :year="currentTimelineYear"
+      @select-cell="openModalFromGantt"
     />
 
     <div v-else class="card empty-card">
@@ -74,18 +56,12 @@
 import { computed, onMounted, ref } from 'vue'
 import wazuhService from '../../application/services/wazuhService'
 import useTimelineData from './timeline/useTimelineData'
-import useTimelineNavigation from './timeline/useTimelineNavigation'
-import { fmtYear } from './timeline/timelineFormatters'
-import TimelineCanvas from './timeline/components/TimelineCanvas.vue'
-import TimelineDetailModal from './timeline/components/TimelineDetailModal.vue'
 import TimelineFilters from './timeline/components/TimelineFilters.vue'
-import TimelineKpiStrip from './timeline/components/TimelineKpiStrip.vue'
+import TimelineDetailModal from './timeline/components/TimelineDetailModal.vue'
+import TimelineGanttView from './timeline/components/TimelineCanvas.vue'
 
 const periods = [
-  { l: '24H', v: '24h' },
-  { l: '7D', v: '7d' },
-  { l: '30D', v: '30d' },
-  { l: 'Dia', v: 'day' },
+  { l: '2026', v: '2026' },
   { l: 'Todo', v: 'all' }
 ]
 
@@ -95,27 +71,23 @@ const vulnOpts = ref([])
 const selectedConnection = ref('')
 const selectedAgents = ref([])
 const selectedVulns = ref([])
-const period = ref('30d')
+const period = ref('2026')
 const customDate = ref(new Date().toISOString().split('T')[0])
 const errorBanner = ref('')
 
 const modalOpen = ref(false)
 const selectedEvent = ref(null)
+const currentTimelineYear = ref(2026)
 
 const getConnectionName = () => {
   const found = connections.value.find(conn => String(conn.id) === String(selectedConnection.value))
   return found?.name || ''
 }
 
-let allSlotsRef = null
-const navigation = useTimelineNavigation(() => (allSlotsRef ? allSlotsRef.value.length : 0))
-
 const {
   loading,
   hasBuilt,
   allSlots,
-  paintedCount,
-  latestSnap,
   errorMessage,
   warningMessage,
   build,
@@ -126,37 +98,43 @@ const {
   selectedVulns,
   period,
   customDate,
-  activeZoom: navigation.activeZoom,
   getConnectionName
 })
 
-allSlotsRef = allSlots
+const mockData = [
+  { 
+    cve: 'CVE-2026-12345', 
+    severity: 'High', 
+    os: 'Ubuntu 22.04', 
+    package: 'openssl',
+    activeSpans: [
+      { startMonth: 0, endMonth: 1 },
+      { startMonth: 6, endMonth: 6 } 
+    ]
+  },
+  { 
+    cve: 'CVE-2026-9876', 
+    severity: 'Critical', 
+    os: 'Debian 11', 
+    package: 'glibc', 
+    activeSpans: []
+  },
+  { 
+    cve: 'CVE-2026-15243', 
+    severity: 'Medium', 
+    os: 'CentOS 7', 
+    package: 'curl', 
+    activeSpans: [
+      { startMonth: 2, endMonth: 4 }
+    ]
+  }
+]
 
-const {
-  activeZoom,
-  visibleCount,
-  viewStartIndex,
-  canMoveLeft,
-  canMoveRight,
-  canZoomIn,
-  canZoomOut,
-  setZoomLevel,
-  zoomIn,
-  zoomOut,
-  moveLeft,
-  moveRight,
-  jumpToEnd
-} = navigation
-
-const visibleSlots = computed(() =>
-  allSlots.value.slice(viewStartIndex.value, viewStartIndex.value + visibleCount.value)
-)
-
-const yearLabel = computed(() => {
-  if (!visibleSlots.value.length) return ''
-  const start = fmtYear(visibleSlots.value[0].startMs)
-  const end = fmtYear(visibleSlots.value[visibleSlots.value.length - 1].startMs)
-  return start === end ? start : `${start} - ${end}`
+const timelineRows = computed(() => {
+  if (!allSlots.value || allSlots.value.length === 0) {
+    return mockData
+  }
+  return mockData
 })
 
 const setPeriod = value => {
@@ -186,23 +164,21 @@ const onConnectionChange = async () => {
     vulnOpts.value = Array.from(vulns).sort()
   } catch (error) {
     console.error(error)
-    errorBanner.value = 'No se pudieron cargar agentes y CVEs para la conexion seleccionada.'
+    errorBanner.value = 'No se pudieron cargar agentes y CVEs.'
   }
 }
 
 const buildTimeline = async () => {
   errorBanner.value = ''
   try {
-    const { initialZoom } = await build()
-    setZoomLevel(initialZoom)
-    jumpToEnd()
+    await build()
   } catch (error) {
     console.error(error)
   }
 }
 
-const openModal = slot => {
-  selectedEvent.value = slot
+const openModalFromGantt = ({ item, month }) => {
+  selectedEvent.value = { ...item, selectedMonth: month.label }
   modalOpen.value = true
 }
 

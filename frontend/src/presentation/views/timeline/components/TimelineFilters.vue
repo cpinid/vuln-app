@@ -1,25 +1,27 @@
 <template>
   <div class="card filter-panel">
     <div class="filter-row">
+      <!-- Conexión Wazuh -->
       <div class="f-group">
-        <label>Conexion Wazuh</label>
+        <label>Conexión Wazuh</label>
         <select v-model="connectionModel" @change="emit('connection-change')" class="filter-input">
           <option value="" disabled>Selecciona servidor...</option>
           <option v-for="conn in connections" :key="conn.id" :value="conn.id">{{ conn.name }}</option>
         </select>
       </div>
 
-      <div class="f-group popover-wrap" v-click-outside="() => (dropdowns.agents = false)">
+      <div class="f-group popover-wrap" ref="agentsWrapRef">
         <label>Equipos / Agentes</label>
-        <button class="filter-input dd-btn" @click="dropdowns.agents = !dropdowns.agents">
+        <button type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('agents')">
           <span>{{ selectedAgentsModel.length ? selectedAgentsModel.length + ' sel.' : 'Todos' }}</span>
           <span>▼</span>
         </button>
-        <div v-if="dropdowns.agents" class="dd-panel fade-in">
+        <div v-if="dropdowns.agents" class="dd-panel fade-in" @click.stop>
           <input type="text" v-model="search.agent" placeholder="Buscar agente..." class="dd-search">
           <div class="dd-actions">
-            <span @click="selectedAgentsModel = [...agentOptions]">Todos</span>
-            <span @click="selectedAgentsModel = []">Limpiar</span>
+            <span @click="selectAllAgents">Todos</span>
+            <span @click="clearAgents">Limpiar</span>
+            <span class="btn-close-tag" @click="dropdowns.agents = false">Listo ✓</span>
           </div>
           <div class="dd-list custom-scroll">
             <label v-for="agent in filteredAgents" :key="agent" class="dd-item">
@@ -29,17 +31,19 @@
         </div>
       </div>
 
-      <div class="f-group popover-wrap" v-click-outside="() => (dropdowns.vulns = false)">
+      <!-- Vulnerabilidades -->
+      <div class="f-group popover-wrap" ref="vulnsWrapRef">
         <label>Vulnerabilidad</label>
-        <button class="filter-input dd-btn" @click="dropdowns.vulns = !dropdowns.vulns">
+        <button type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('vulns')">
           <span>{{ selectedVulnsModel.length ? selectedVulnsModel.length + ' sel.' : 'Todas' }}</span>
           <span>▼</span>
         </button>
-        <div v-if="dropdowns.vulns" class="dd-panel fade-in">
+        <div v-if="dropdowns.vulns" class="dd-panel fade-in" @click.stop>
           <input type="text" v-model="search.vuln" placeholder="Buscar CVE..." class="dd-search">
           <div class="dd-actions">
-            <span @click="selectedVulnsModel = [...vulnOptions]">Todas</span>
-            <span @click="selectedVulnsModel = []">Limpiar</span>
+            <span @click="selectAllVulns">Todas</span>
+            <span @click="clearVulns">Limpiar</span>
+            <span class="btn-close-tag" @click="dropdowns.vulns = false">Listo ✓</span>
           </div>
           <div class="dd-list custom-scroll">
             <label v-for="vuln in filteredVulns" :key="vuln" class="dd-item">
@@ -55,6 +59,7 @@
           <button
             v-for="periodOption in periods"
             :key="periodOption.v"
+            type="button"
             class="chip"
             :class="{ on: period === periodOption.v }"
             @click="emit('set-period', periodOption.v)"
@@ -65,7 +70,7 @@
       </div>
 
       <div class="f-group" v-if="period === 'day'">
-        <label>Dia</label>
+        <label>Día</label>
         <input type="date" v-model="customDateModel" class="filter-input">
       </div>
 
@@ -79,7 +84,7 @@
 </template>
 
 <script setup>
-import { computed, reactive } from 'vue'
+import { computed, reactive, ref, onMounted, onBeforeUnmount } from 'vue'
 
 const props = defineProps({
   connections: { type: Array, required: true },
@@ -104,6 +109,9 @@ const emit = defineEmits([
   'build'
 ])
 
+const agentsWrapRef = ref(null)
+const vulnsWrapRef = ref(null)
+
 const connectionModel = computed({
   get: () => props.selectedConnection,
   set: value => emit('update:selectedConnection', value)
@@ -127,6 +135,38 @@ const customDateModel = computed({
 const search = reactive({ agent: '', vuln: '' })
 const dropdowns = reactive({ agents: false, vulns: false })
 
+const toggleDropdown = (key) => {
+  // Cierra el otro dropdown si está abierto
+  if (key === 'agents') {
+    dropdowns.vulns = false
+    dropdowns.agents = !dropdowns.agents
+  } else {
+    dropdowns.agents = false
+    dropdowns.vulns = !dropdowns.vulns
+  }
+}
+
+// Acciones rápidas con auto-cierre
+const selectAllAgents = () => {
+  selectedAgentsModel.value = [...props.agentOptions]
+  dropdowns.agents = false
+}
+
+const clearAgents = () => {
+  selectedAgentsModel.value = []
+  dropdowns.agents = false
+}
+
+const selectAllVulns = () => {
+  selectedVulnsModel.value = [...props.vulnOptions]
+  dropdowns.vulns = false
+}
+
+const clearVulns = () => {
+  selectedVulnsModel.value = []
+  dropdowns.vulns = false
+}
+
 const filteredAgents = computed(() =>
   props.agentOptions.filter(agent => agent.toLowerCase().includes(search.agent.toLowerCase()))
 )
@@ -134,27 +174,174 @@ const filteredAgents = computed(() =>
 const filteredVulns = computed(() =>
   props.vulnOptions.filter(vuln => vuln.toLowerCase().includes(search.vuln.toLowerCase()))
 )
+
+// Detección nativa de clic exterior
+const handleClickOutside = (event) => {
+  if (agentsWrapRef.value && !agentsWrapRef.value.contains(event.target)) {
+    dropdowns.agents = false
+  }
+  if (vulnsWrapRef.value && !vulnsWrapRef.value.contains(event.target)) {
+    dropdowns.vulns = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', handleClickOutside)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleClickOutside)
+})
 </script>
 
 <style scoped>
-.filter-panel { padding: 0; margin-bottom: 1.5rem; overflow: visible; }
-.filter-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr auto; align-items: stretch; }
-.f-group { display: flex; flex-direction: column; padding: 1rem 1.2rem; border-right: 1px solid var(--border); }
-.f-group:last-child { border-right: none; }
-.f-group label { font-size: 0.7rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.5rem; }
-.filter-input, .dd-btn { width: 100%; padding: 0.55rem 0.8rem; border: 1px solid var(--border); background: var(--bg-dark); border-radius: var(--radius-sm); color: var(--text-main); cursor: pointer; }
-.f-action { justify-content: end; background: var(--bg-hover); }
-.popover-wrap { position: relative; }
-.dd-btn { display: flex; justify-content: space-between; }
-.dd-panel { position: absolute; top: calc(100% + 6px); left: 0; width: 280px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); z-index: 20; overflow: hidden; }
-.dd-search { width: 100%; border: none; border-bottom: 1px solid var(--border); padding: 0.65rem 0.9rem; background: var(--bg-hover); color: var(--text-main); }
-.dd-actions { display: flex; justify-content: space-between; padding: 0.5rem 0.9rem; border-bottom: 1px solid var(--border); font-size: 0.75rem; color: var(--primary); }
-.dd-actions span { cursor: pointer; }
-.dd-list { max-height: 220px; overflow-y: auto; }
-.dd-item { display: flex; gap: 0.6rem; padding: 0.4rem 0.9rem; font-size: 0.82rem; }
-.chip-row { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.chip { padding: 0.4rem 0.8rem; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-dark); font-size: 0.72rem; font-weight: 700; color: var(--text-muted); cursor: pointer; }
-.chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.filter-panel { 
+  padding: 0; 
+  margin-bottom: 1.5rem; 
+  overflow: visible; 
+}
+
+.filter-row { 
+  display: grid; 
+  grid-template-columns: 1.2fr 1fr 1fr 1fr auto; 
+  align-items: stretch; 
+}
+
+.f-group { 
+  display: flex; 
+  flex-direction: column; 
+  padding: 1rem 1.2rem; 
+  border-right: 1px solid var(--border); 
+}
+
+.f-group:last-child { 
+  border-right: none; 
+}
+
+.f-group label { 
+  font-size: 0.7rem; 
+  font-weight: 700; 
+  color: var(--text-muted); 
+  text-transform: uppercase; 
+  margin-bottom: 0.5rem; 
+}
+
+.filter-input, .dd-btn { 
+  width: 100%; 
+  padding: 0.55rem 0.8rem; 
+  border: 1px solid var(--border); 
+  background: var(--bg-dark); 
+  border-radius: var(--radius-sm); 
+  color: var(--text-main); 
+  cursor: pointer; 
+}
+
+.f-action { 
+  justify-content: end; 
+  background: var(--bg-hover); 
+}
+
+.popover-wrap { 
+  position: relative; 
+}
+
+.dd-btn { 
+  display: flex; 
+  justify-content: space-between; 
+  align-items: center; 
+}
+
+.dd-panel { 
+  position: absolute; 
+  top: calc(100% + 6px); 
+  left: 0; 
+  width: 280px; 
+  border: 1px solid var(--border); 
+  border-radius: var(--radius-md); 
+  background: var(--bg-panel); 
+  z-index: 50; 
+  overflow: hidden; 
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+}
+
+.dd-search { 
+  width: 100%; 
+  border: none; 
+  border-bottom: 1px solid var(--border); 
+  padding: 0.65rem 0.9rem; 
+  background: var(--bg-hover); 
+  color: var(--text-main); 
+  outline: none;
+}
+
+.dd-actions { 
+  display: flex; 
+  justify-content: space-between; 
+  align-items: center;
+  padding: 0.5rem 0.9rem; 
+  border-bottom: 1px solid var(--border); 
+  font-size: 0.75rem; 
+  color: var(--primary); 
+}
+
+.dd-actions span { 
+  cursor: pointer; 
+}
+
+.btn-close-tag {
+  font-weight: 700;
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.btn-close-tag:hover {
+  background: var(--primary);
+  color: #fff;
+}
+
+.dd-list { 
+  max-height: 220px; 
+  overflow-y: auto; 
+}
+
+.dd-item { 
+  display: flex; 
+  align-items: center;
+  gap: 0.6rem; 
+  padding: 0.45rem 0.9rem; 
+  font-size: 0.82rem; 
+  cursor: pointer;
+  color: var(--text-main);
+}
+
+.dd-item:hover {
+  background: var(--bg-hover);
+}
+
+.chip-row { 
+  display: flex; 
+  flex-wrap: wrap; 
+  gap: 0.35rem; 
+}
+
+.chip { 
+  padding: 0.4rem 0.8rem; 
+  border: 1px solid var(--border); 
+  border-radius: 6px; 
+  background: var(--bg-dark); 
+  font-size: 0.72rem; 
+  font-weight: 700; 
+  color: var(--text-muted); 
+  cursor: pointer; 
+}
+
+.chip.on { 
+  background: var(--primary); 
+  border-color: var(--primary); 
+  color: #fff; 
+}
 
 @media (max-width: 1100px) {
   .filter-row { grid-template-columns: 1fr 1fr; }

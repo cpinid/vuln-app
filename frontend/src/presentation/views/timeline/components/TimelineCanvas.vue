@@ -1,49 +1,94 @@
 <template>
-  <div class="card timeline-card">
-    <div class="tl-toolbar">
-      <div class="tl-toolbar-left">
-        <span class="tl-year">{{ yearLabel }}</span>
-
+  <div class="timeline-continuous card">
+    <!-- Barra superior de filtros: Severidad, SO, Package -->
+    <div class="filters-bar">
+      <div class="filter-item">
+        <label>Severidad</label>
+        <select v-model="localFilters.severity" class="filter-select">
+          <option value="">Todas</option>
+          <option value="Critical">Critical</option>
+          <option value="High">High</option>
+          <option value="Medium">Medium</option>
+          <option value="Low">Low</option>
+        </select>
       </div>
-      <div class="tl-toolbar-right">
-        <button class="btn btn-outline btn-icon" @click="emit('move-left')" :disabled="!canMoveLeft">◀</button>
-        <button class="btn btn-outline btn-icon" @click="emit('zoom-out')" :disabled="!canZoomOut">-</button>
-        <span class="zoom-badge">{{ activeZoom.label }}</span>
-        <button class="btn btn-outline btn-icon" @click="emit('zoom-in')" :disabled="!canZoomIn">+</button>
-        <button class="btn btn-outline btn-icon" @click="emit('move-right')" :disabled="!canMoveRight">▶</button>
+
+      <div class="filter-item">
+        <label>S.O</label>
+        <select v-model="localFilters.os" class="filter-select">
+          <option value="">Todos</option>
+          <option v-for="os in uniqueOsList" :key="os" :value="os">{{ os }}</option>
+        </select>
+      </div>
+
+      <div class="filter-item">
+        <label>Package</label>
+        <select v-model="localFilters.package" class="filter-select">
+          <option value="">Todos</option>
+          <option v-for="pkg in uniquePackageList" :key="pkg" :value="pkg">{{ pkg }}</option>
+        </select>
       </div>
     </div>
 
-    <div class="ig-stage" :style="stageStyle">
-      <div class="ig-label-row">
-        <div v-for="slot in visibleSlots" :key="`l-${slot.startMs}`" class="ig-label-slot">
-          <span v-if="slot.painted" class="ig-label" :class="slot.type">{{ badge(slot.type) }}</span>
-        </div>
-      </div>
-
-      <div class="ig-track-wrap">
-        <div class="ig-segments">
-          <div
-            v-for="slot in visibleSlots"
-            :key="`s-${slot.startMs}`"
-            class="ig-segment"
-            :class="slot.painted ? slot.type : 'empty'"
+    <!-- Contenedor del Eje y las Barras -->
+    <div class="chart-wrapper">
+      <!-- Encabezado de la línea de tiempo (Meses alineados al ancho total) -->
+      <div class="timeline-header">
+        <div class="cve-col-header">Identificador CVE</div>
+        <div class="axis-track">
+          <div 
+            v-for="(month, index) in months" 
+            :key="index" 
+            class="axis-month"
+            :style="{ left: `${(index / 12) * 100}%`, width: `${(1 / 12) * 100}%` }"
           >
-            <span class="segment-date">{{ slot.tickLabel }}</span>
+            <span class="month-label">{{ month }}</span>
+            <div class="grid-tick"></div>
           </div>
         </div>
       </div>
 
-      <div class="ig-cards-row">
-        <div v-for="slot in visibleSlots" :key="`c-${slot.startMs}`" class="ig-card-slot">
-          <button v-if="slot.painted" class="event-card" :class="slot.type" @click="emit('open-slot', slot)">
-            <div class="card-top">{{ slot.cardLabel }}</div>
-            <div class="card-stats">
-              <span>Total: <strong>{{ slot.total }}</strong></span>
-              <span class="danger">Pendientes: <strong>{{ slot.pending }}</strong></span>
-              <span class="success">Resueltos: <strong>{{ slot.resolved }}</strong></span>
+      <!-- Filas de las Vulnerabilidades -->
+      <div class="timeline-body">
+        <div 
+          v-for="row in filteredRows" 
+          :key="row.cve" 
+          class="timeline-row"
+        >
+          <!-- Columna fija con CVE y metadatos -->
+          <div class="cve-col">
+            <span class="cve-name">{{ row.cve }}</span>
+            <div class="cve-meta-tags">
+              <span :class="['tag-sev', `sev-${row.severity?.toLowerCase()}`]">{{ row.severity }}</span>
+              <span class="tag-meta">{{ row.os }}</span>
+              <span class="tag-meta">{{ row.package }}</span>
             </div>
-          </button>
+          </div>
+
+          <!-- Pista continua -->
+          <div class="track-area">
+            <!-- Guías verticales de fondo para cada mes -->
+            <div 
+              v-for="m in 12" 
+              :key="m" 
+              class="track-grid-line" 
+              :style="{ left: `${((m - 1) / 12) * 100}%` }"
+            ></div>
+
+            <!-- Segmentos continuos en verde activo -->
+            <div
+              v-for="(span, sIdx) in row.activeSpans"
+              :key="sIdx"
+              class="active-segment"
+              :style="calcSpanStyle(span)"
+              :title="`${row.cve}: Activo de ${getMonthName(span.startMonth)} a ${getMonthName(span.endMonth)}`"
+              @click="$emit('select-span', { row, span })"
+            ></div>
+          </div>
+        </div>
+
+        <div v-if="filteredRows.length === 0" class="no-results">
+          No hay vulnerabilidades que coincidan con los filtros seleccionados.
         </div>
       </div>
     </div>
@@ -51,145 +96,241 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { badge } from '../timelineFormatters'
+import { reactive, computed } from 'vue'
 
 const props = defineProps({
-  allSlots: { type: Array, required: true },
-  visibleSlots: { type: Array, required: true },
-  paintedCount: { type: Number, required: true },
-  yearLabel: { type: String, default: '' },
-  activeZoom: { type: Object, required: true },
-  canMoveLeft: { type: Boolean, default: false },
-  canMoveRight: { type: Boolean, default: false },
-  canZoomIn: { type: Boolean, default: false },
-  canZoomOut: { type: Boolean, default: false }
+  items: {
+    type: Array,
+    default: () => []
+  }
 })
 
-const emit = defineEmits(['move-left', 'move-right', 'zoom-in', 'zoom-out', 'open-slot'])
+defineEmits(['select-span'])
 
-const stageStyle = computed(() => ({ '--slot-count': String(Math.max(1, props.visibleSlots.length)) }))
+const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+
+const localFilters = reactive({
+  severity: '',
+  os: '',
+  package: ''
+})
+
+const uniqueOsList = computed(() => {
+  return Array.from(new Set(props.items.map(i => i.os).filter(Boolean))).sort()
+})
+
+const uniquePackageList = computed(() => {
+  return Array.from(new Set(props.items.map(i => i.package).filter(Boolean))).sort()
+})
+
+const filteredRows = computed(() => {
+  return props.items.filter(item => {
+    const matchSev = !localFilters.severity || item.severity === localFilters.severity
+    const matchOs = !localFilters.os || item.os === localFilters.os
+    const matchPkg = !localFilters.package || item.package === localFilters.package
+    return matchSev && matchOs && matchPkg
+  })
+})
+
+const calcSpanStyle = (span) => {
+  const leftPercent = (span.startMonth / 12) * 100
+  const durationMonths = (span.endMonth - span.startMonth + 1)
+  const widthPercent = (durationMonths / 12) * 100
+
+  return {
+    left: `${leftPercent}%`,
+    width: `${widthPercent}%`
+  }
+}
+
+const getMonthName = (monthIdx) => {
+  const full = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+  return full[monthIdx] || ''
+}
 </script>
 
 <style scoped>
-.timeline-card { padding: 0; overflow: hidden; }
-.tl-toolbar { display: flex; justify-content: space-between; align-items: center; padding: 0.9rem 1.2rem; border-bottom: 1px solid var(--border); background: var(--bg-hover); }
-.tl-toolbar-left { display: flex; gap: 1rem; align-items: center; }
-.tl-year { font-weight: 800; font-size: 0.95rem; }
-.tl-info { font-size: 0.78rem; color: var(--text-muted); }
-.tl-toolbar-right { display: flex; align-items: center; gap: 0.4rem; }
-.zoom-badge { min-width: 52px; text-align: center; font-weight: 800; font-size: 0.78rem; color: var(--text-muted); }
-.btn-outline { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
-.btn-outline:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
-.btn-icon { width: 34px; height: 34px; padding: 0; }
-
-.ig-stage {
-  position: relative;
-  padding: 2.2rem 1.2rem 1.5rem;
-  background: linear-gradient(180deg, #f8f7f0 0%, #f1f4ee 100%);
-  overflow-x: auto;
-}
-
-.ig-label-row,
-.ig-cards-row,
-.ig-segments {
-  display: grid;
-  grid-template-columns: repeat(var(--slot-count), minmax(90px, 1fr));
-  gap: 0.75rem;
-}
-
-.ig-label-slot,
-.ig-card-slot { display: flex; justify-content: center; }
-
-.ig-label {
-  padding: 0.35rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: #fff;
-}
-
-.ig-label.detection { background: #6ea42a; }
-.ig-label.resolution { background: #059669; }
-.ig-label.mixed { background: #d97706; }
-
-.ig-track-wrap { position: relative; margin-top: 1rem; }
-.ig-segments { align-items: center; }
-
-.ig-segment {
-  min-height: 30px;
-  border-radius: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(17, 24, 39, 0.08);
-  background: #d1d5db;
-}
-
-.ig-segment.empty { opacity: 0.45; }
-.ig-segment.detection { background: #6ea42a; color: #fff; }
-.ig-segment.resolution { background: #059669; color: #fff; }
-.ig-segment.mixed { background: #d97706; color: #fff; }
-
-.segment-date { font-size: 0.72rem; font-weight: 700; }
-
-.ig-cards-row { margin-top: 1.6rem; }
-
-.event-card {
-  width: 100%;
-  max-width: 160px;
-  min-height: 138px;
-  border: none;
+.timeline-continuous {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  text-align: left;
-  color: #fff;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: var(--transition);
+  padding: 1.25rem;
 }
 
-.event-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); }
-.event-card.detection { background: #6ea42a; }
-.event-card.resolution { background: #059669; }
-.event-card.mixed { background: #d97706; }
-
-.card-top {
-  font-size: 0.73rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
-  padding: 0.7rem;
+/* Barra superior de filtros */
+.filters-bar {
+  display: flex;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
 }
 
-.card-stats {
+.filter-item {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  padding: 0.7rem;
-  font-size: 0.72rem;
 }
 
-.card-stats .danger { color: #fee2e2; }
-.card-stats .success { color: #dcfce7; }
-
-@media (max-width: 1100px) {
-  .ig-segments,
-  .ig-label-row,
-  .ig-cards-row {
-    grid-template-columns: repeat(var(--slot-count), minmax(76px, 1fr));
-    gap: 0.55rem;
-  }
-
-  .event-card { max-width: 130px; min-height: 120px; }
+.filter-item label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
 }
 
-@media (max-width: 768px) {
-  .tl-toolbar { flex-direction: column; align-items: flex-start; gap: 0.75rem; }
-  .ig-stage { padding: 1.3rem 0.7rem 1rem; }
-  .ig-label { font-size: 0.61rem; }
-  .segment-date { font-size: 0.64rem; }
-  .event-card { max-width: 112px; min-height: 108px; }
+.filter-select {
+  background: var(--bg-dark);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.8rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  min-width: 150px;
+  outline: none;
+}
+
+/* Área gráfica */
+.chart-wrapper {
+  overflow-x: auto;
+  min-width: 700px;
+}
+
+.timeline-header {
+  display: flex;
+  align-items: flex-end;
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 0.5rem;
+}
+
+.cve-col-header {
+  width: 220px;
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.axis-track {
+  flex-grow: 1;
+  position: relative;
+  height: 25px;
+}
+
+.axis-month {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.month-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.grid-tick {
+  width: 1px;
+  height: 6px;
+  background-color: var(--border);
+  margin-top: auto;
+}
+
+/* Filas continuas */
+.timeline-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  height: 54px;
+}
+
+.cve-col {
+  width: 220px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding-right: 1rem;
+}
+
+.cve-name {
+  font-family: monospace;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--text-main);
+}
+
+.cve-meta-tags {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.tag-meta {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.tag-sev {
+  font-size: 0.65rem;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.sev-critical, .sev-high { color: var(--danger); background: var(--danger-bg); }
+.sev-medium { color: var(--warning); background: var(--warning-bg); }
+.sev-low { color: var(--text-muted); }
+
+/* Pista continua de tiempo */
+.track-area {
+  flex-grow: 1;
+  position: relative;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.track-grid-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+/* Barra continua verde sin cortes entre meses */
+.active-segment {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  background-color: #00ff00; /* Verde brillante del boceto */
+  border-radius: 3px;
+  box-shadow: 0 0 8px rgba(0, 255, 0, 0.35);
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.active-segment:hover {
+  opacity: 0.85;
+}
+
+.no-results {
+  padding: 2rem;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 </style>
