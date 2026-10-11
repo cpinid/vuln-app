@@ -337,7 +337,6 @@ describe('TimelineDetailModal.vue', () => {
       'timeline_event_at', 'detected_at', 'first_seen',
       'last_seen', 'status', 'resolved_at'
     ]
-
     for (let i = 0; i < headers.length; i++) {
       await headers[i].trigger('click')
       expect(wrapper.vm.sortKey).toBe(columns[i])

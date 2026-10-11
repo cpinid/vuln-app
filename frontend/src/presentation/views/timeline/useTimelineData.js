@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, unref } from 'vue'
 import vulnService from '../../../application/services/vulnService'
 import { DAY_MS, HOUR_MS, alignHour, fmtDDMM, fmtHour, fmtYear } from './timelineFormatters'
 
@@ -25,7 +25,7 @@ export default function useTimelineData({
   customDate,
   activeZoom,
   getConnectionName
-}) {
+} = {}) {
   const loading = ref(false)
   const hasBuilt = ref(false)
   const filteredVulnsData = ref([])
@@ -36,6 +36,13 @@ export default function useTimelineData({
   const errorMessage = ref('')
   const warningMessage = ref('')
   const snapshotCache = ref(new Map())
+
+  // Manejo seguro de activeZoom (soporta ref, objeto plano o undefined)
+  const defaultZoom = { slotHours: 24, label: '1d' }
+  const currentZoom = computed(() => {
+    const val = unref(activeZoom)
+    return (val && typeof val.slotHours === 'number') ? val : defaultZoom
+  })
 
   const computeRange = vulns => {
     const now = new Date()
@@ -82,7 +89,7 @@ export default function useTimelineData({
   const getVulnerabilityStateAtTime = (vuln, ms) => {
     const firstSeenMs = new Date(vuln.first_seen).getTime()
     if (Number.isNaN(firstSeenMs) || firstSeenMs > ms) {
-      return null // Vulnerability not yet seen
+      return null
     }
 
     let state = 'ACTIVE'
@@ -183,7 +190,6 @@ export default function useTimelineData({
 
   const getSlotDetails = (snapshot, startMs, endMs) => {
     if (!snapshot) return []
-    // Solo incluir vulnerabilidades que tienen un evento EN este slot específico
     return snapshot.details
       .map(vuln => {
         const timelineEvent = getTimelineEventInSlot(vuln, startMs, endMs)
@@ -194,7 +200,7 @@ export default function useTimelineData({
           timeline_event_source: timelineEvent?.source ?? null
         }
       })
-      .filter(vuln => vuln.timeline_event_at !== null) // Solo vulnerabilidades con eventos reales
+      .filter(vuln => vuln.timeline_event_at !== null)
   }
 
   const createSlot = (startMs, endMs, summary, snapshot, slotHours) => {
@@ -202,7 +208,6 @@ export default function useTimelineData({
     const type = getSlotType(summary)
     const details = getSlotDetails(snapshot, startMs, endMs)
 
-    // Contadores basados en vulnerabilidades con eventos, no en snapshot completo
     const total = details.length
     const pending = details.filter(v => v.status === 'ACTIVE').length
     const resolved = details.filter(v => v.status === 'RESOLVED').length
@@ -227,8 +232,9 @@ export default function useTimelineData({
     if (!hasBuilt.value || !rangeStartMs.value || !rangeEndMs.value) return []
 
     const slots = []
-    const slotMs = activeZoom.value.slotHours * HOUR_MS
-    const isDayGranularity = activeZoom.value.slotHours >= 24
+    const slotHours = currentZoom.value.slotHours
+    const slotMs = slotHours * HOUR_MS
+    const isDayGranularity = slotHours >= 24
     const baseStartMs = isDayGranularity ? startOfLocalDay(rangeStartMs.value) : rangeStartMs.value
     const totalSlotCount = Math.max(1, Math.ceil((rangeEndMs.value - baseStartMs + 1) / slotMs))
 
@@ -237,11 +243,10 @@ export default function useTimelineData({
       const endMs = Math.min(rangeEndMs.value, startMs + slotMs - 1)
       const summary = summarizeChanges(startMs, endMs)
       const painted = summary.hasDetection || summary.hasResolution
-      
-      // Solo crear slot si hay eventos reales (detecciones o resoluciones)
+
       if (painted) {
         const snapshot = snapshotAt(endMs)
-        slots.push(createSlot(startMs, endMs, summary, snapshot, activeZoom.value.slotHours))
+        slots.push(createSlot(startMs, endMs, summary, snapshot, slotHours))
       }
     }
 

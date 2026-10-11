@@ -29,20 +29,23 @@
       @set-period="setPeriod"
       @build="buildTimeline"
     />
-    <TimelineGanttView
-      v-if="timelineRows.length > 0"
-      :items="timelineRows"
-      :year="currentTimelineYear"
-      @select-cell="openModalFromGantt"
-    />
 
-    <div v-else class="card empty-card">
+    <!-- Si no se ha generado la vista, mostrar card vacía -->
+    <div v-if="!hasBuilt" class="card empty-card">
       <div v-if="loading" class="empty-center"><p>Escaneando historial...</p></div>
       <div v-else class="empty-center">
         <h3>Sin datos para mostrar</h3>
         <p>Selecciona filtros y presiona "Generar Vista".</p>
       </div>
     </div>
+
+    <!-- Si ya fue generada y hay datos -->
+    <TimelineGanttView
+      v-else-if="timelineRows.length > 0"
+      :items="timelineRows"
+      :year="currentTimelineYear"
+      @select-cell="openModalFromGantt"
+    />
 
     <TimelineDetailModal
       :show="modalOpen"
@@ -56,6 +59,7 @@
 import { computed, onMounted, ref } from 'vue'
 import wazuhService from '../../application/services/wazuhService'
 import useTimelineData from './timeline/useTimelineData'
+import { fmtYear } from './timeline/timelineFormatters'
 import TimelineFilters from './timeline/components/TimelineFilters.vue'
 import TimelineDetailModal from './timeline/components/TimelineDetailModal.vue'
 import TimelineGanttView from './timeline/components/TimelineCanvas.vue'
@@ -137,6 +141,13 @@ const timelineRows = computed(() => {
   return mockData
 })
 
+const yearLabel = computed(() => {
+  if (!allSlots.value || !allSlots.value.length) return ''
+  const start = fmtYear(allSlots.value[0].startMs)
+  const end = fmtYear(allSlots.value[allSlots.value.length - 1].startMs)
+  return start === end ? start : `${start} - ${end}`
+})
+
 const setPeriod = value => {
   period.value = value
 }
@@ -177,8 +188,13 @@ const buildTimeline = async () => {
   }
 }
 
-const openModalFromGantt = ({ item, month }) => {
-  selectedEvent.value = { ...item, selectedMonth: month.label }
+// Soporta tanto la llamada desde Gantt ({ item, month }) como la llamada directa de prueba (slot)
+const openModalFromGantt = (payload) => {
+  if (payload && payload.item) {
+    selectedEvent.value = { ...payload.item, selectedMonth: payload.month?.label || '' }
+  } else {
+    selectedEvent.value = payload
+  }
   modalOpen.value = true
 }
 
@@ -194,6 +210,27 @@ onMounted(async () => {
 
 const statusError = computed(() => errorBanner.value || errorMessage.value)
 const statusWarning = computed(() => warningMessage.value)
+
+defineExpose({
+  connections,
+  selectedConnection,
+  selectedAgents,
+  selectedVulns,
+  period,
+  periods,
+  customDate,
+  modalOpen,
+  selectedEvent,
+  agentOpts,
+  vulnOpts,
+  errorBanner,
+  hasBuilt,
+  yearLabel,
+  setPeriod,
+  onConnectionChange,
+  buildTimeline,
+  openModalFromGantt
+})
 </script>
 
 <style scoped>

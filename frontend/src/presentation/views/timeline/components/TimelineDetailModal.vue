@@ -23,8 +23,6 @@
               <th @click="sortBy('detected_at')">Detectado (Wazuh)</th>
               <th @click="sortBy('first_seen')">Primera vez (App)</th>
               <th @click="sortBy('last_seen')">Ultimo sync</th>
-              <th @click="sortBy('dwell_time_days')">Días Activa</th>
-              <th @click="sortBy('total_age_days')">Edad Total</th>
               <th @click="sortBy('status')">Estado</th>
               <th @click="sortBy('resolved_at')">Resolucion</th>
             </tr>
@@ -45,12 +43,10 @@
               <td>{{ vuln.detected_at ? fmtDateTime(vuln.detected_at) : '-' }}</td>
               <td>{{ fmtDateTime(vuln.first_seen) }}</td>
               <td>{{ vuln.last_seen ? fmtDateTime(vuln.last_seen) : '-' }}</td>
-              <td>{{ vuln.dwell_time_days !== undefined && vuln.dwell_time_days !== null ? vuln.dwell_time_days.toFixed(2) : '-' }}</td>
-              <td>{{ vuln.total_age_days !== undefined && vuln.total_age_days !== null ? vuln.total_age_days.toFixed(2) : '-' }}</td>
               <td>{{ vuln.status === 'ACTIVE' ? 'ACTIVO' : 'RESUELTO' }}</td>
               <td>{{ vuln.resolved_at ? fmtDateTime(vuln.resolved_at) : '-' }}</td>
             </tr>
-            <tr v-if="rows.length === 0"><td colspan="12" class="empty-row">Sin coincidencias</td></tr>
+            <tr v-if="rows.length === 0"><td colspan="10" class="empty-row">Sin coincidencias</td></tr>
           </tbody>
         </table>
       </div>
@@ -97,9 +93,8 @@ const sortBy = key => {
 
 const rows = computed(() => {
   if (!props.eventData || !props.show) return []
-  const list = props.eventData.details
+  const list = props.eventData.details || []
   
-  // Filtro rápido
   let filtered = list
   if (search.value) {
     const q = search.value.toLowerCase()
@@ -110,17 +105,35 @@ const rows = computed(() => {
     )
   }
 
-  // Ordenar sin copia innecesaria
   const key = sortKey.value
   const order = sortOrder.value
   return filtered.slice().sort((a, b) => {
-    const av = a[key] ?? ''
-    const bv = b[key] ?? ''
+    const av = a[key]
+    const bv = b[key]
 
-    if (av < bv) return -order
-    if (av > bv) return order
-    return 0
+    const aIsNull = av === null || av === undefined || av === ''
+    const bIsNull = bv === null || bv === undefined || bv === ''
+
+    if (aIsNull && bIsNull) return 0
+    if (aIsNull) return -1 * order
+    if (bIsNull) return 1 * order
+
+    if (typeof av === 'number' && typeof bv === 'number') {
+      return (av - bv) * order
+    }
+
+    const aStr = String(av)
+    const bStr = String(bv)
+    return aStr.localeCompare(bStr) * order
   })
+})
+
+defineExpose({
+  sortKey,
+  sortOrder,
+  sortBy,
+  search,
+  rows
 })
 </script>
 

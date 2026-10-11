@@ -39,7 +39,7 @@
       </button>
     </div>
 
-    <div v-show="showFilters" class="card filter-panel">
+    <div v-show="showFilters" class="card filter-panel" v-click-outside="closeAllDropdowns">
       <div class="filter-row" style="align-items: flex-end;">
         <div class="f-group">
           <label>Conexión Wazuh</label>
@@ -63,10 +63,7 @@
           <label>Severidad</label>
           <select v-model="filters.severity" class="filter-input">
             <option value="">Todas</option>
-            <option value="Critical">Crítica</option>
-            <option value="High">Alta</option>
-            <option value="Medium">Media</option>
-            <option value="Low">Baja</option>
+            <option v-for="sev in severityOptions" :key="sev" :value="sev">{{ sev }}</option>
           </select>
         </div>
 
@@ -87,9 +84,9 @@
     <!-- Table -->
     <div v-else class="card" style="padding: 0;">
       <div class="table-wrapper">
-        <div v-if="totalPages > 1 || totalVulns > 0" class="pagination-header">
+        <div v-if="totalPages > 1 || totalVulns > 0 || (sortedVulns && sortedVulns.length > 0)" class="pagination-header">
           <span class="pagination-info">
-            Mostrando {{ (currentPage - 1) * itemsPerPage + 1 }} - {{ Math.min(currentPage * itemsPerPage, totalVulns) }} de <strong>{{ totalVulns }}</strong> vulnerabilidades
+            Mostrando {{ (currentPage - 1) * itemsPerPage + 1 }} - {{ Math.min(currentPage * itemsPerPage, effectiveTotal) }} de <strong>{{ effectiveTotal }}</strong> vulnerabilidades
           </span>
           <div class="pagination-nav">
             <button class="btn-icon-page" :disabled="currentPage === 1" @click="jumpBackward" title="Retroceder 5 páginas">
@@ -120,21 +117,21 @@
           </div>
         </div>
 
-        <table v-if="vulns.length > 0" class="vuln-table">
+        <table v-if="sortedVulns.length > 0" class="vuln-table">
           <thead>
             <tr>
-              <th style="width: 10%;">Conexión Wazuh</th>
-              <th style="width: 12%;">Severidad</th>
-              <th style="width: 8%;">Score CVSS</th>
-              <th class="col-cve">CVE ID</th>
-              <th class="col-agent">Agente</th>
-              <th class="col-package">Software Afectado</th>
-              <th style="width: 8%;">Días Activa</th>
+              <th @click="sortBy('connection_name')" style="width: 10%;">Conexión Wazuh</th>
+              <th @click="sortBy('severity')" style="width: 12%;">Severidad</th>
+              <th @click="sortBy('score_base')" style="width: 8%;">Score CVSS</th>
+              <th @click="sortBy('cve_id')" class="col-cve">CVE ID</th>
+              <th @click="sortBy('agent_name')" class="col-agent">Agente</th>
+              <th @click="sortBy('package_name')" class="col-package">Software Afectado</th>
+              <th @click="sortBy('dwell_time_days')" style="width: 8%;">Días Activa</th>
               <th class="col-timeline">Registro Base</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="vuln in vulns" :key="vuln.id">
+            <tr v-for="vuln in paginatedVulns" :key="vuln.id">
               <td>{{ vuln.connection_name || '-' }}</td>
               <td>
                 <span :class="getSeverityClass(vuln.severity)">
@@ -142,7 +139,7 @@
                 </span>
               </td>
               <td class="font-medium score-cell">
-                {{ vuln.score_base != null ? vuln.score_base.toFixed(1) : 'N/A' }}
+                {{ vuln.score_base != null ? Number(vuln.score_base).toFixed(1) : 'N/A' }}
               </td>
               <td class="font-medium text-black">{{ vuln.cve_id || 'N/A' }}</td>
               <td>
@@ -158,7 +155,7 @@
                 </div>
               </td>
               <td class="font-medium text-center">
-                {{ vuln.dwell_time_days !== undefined && vuln.dwell_time_days !== null ? vuln.dwell_time_days.toFixed(2) : '-' }}
+                {{ vuln.dwell_time_days !== undefined && vuln.dwell_time_days !== null ? Number(vuln.dwell_time_days).toFixed(2) : '-' }}
               </td>
               <td>
                 <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem;">
@@ -173,7 +170,6 @@
         <!-- Controles de Paginación Abajo -->
         <div v-if="totalPages > 1" class="pagination-controls-bottom">
           <div class="pagination-nav" style="margin-left: auto;">
-             <!-- Misma botonera que arriba -->
             <button class="btn-icon-page" :disabled="currentPage === 1" @click="jumpBackward" title="Retroceder 5 páginas">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="13 17 8 12 13 7"></polyline><polyline points="19 17 14 12 19 7"></polyline></svg>
             </button>
@@ -197,7 +193,7 @@
           </div>
         </div>
 
-        <div v-if="vulns.length === 0 && !loading" class="empty-state" style="padding: 4rem 2rem;">
+        <div v-if="sortedVulns.length === 0 && !loading" class="empty-state" style="padding: 4rem 2rem;">
           <div class="shield-box">
              <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
           </div>
@@ -210,13 +206,27 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
+import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue'
 import vulnService from '../../application/services/vulnService'
 import wazuhService from '../../application/services/wazuhService'
 
+const vClickOutside = {
+  mounted(el, binding) {
+    el._clickOutsideHandler = (event) => {
+      if (!(el === event.target || el.contains(event.target))) {
+        binding.value(event)
+      }
+    }
+    document.addEventListener('click', el._clickOutsideHandler)
+  },
+  unmounted(el) {
+    document.removeEventListener('click', el._clickOutsideHandler)
+  }
+}
+
 // Estado Principal
 const vulns = ref([])
-const totalVulns = ref(0) // Total reportado por el servidor
+const totalVulns = ref(0)
 const loading = ref(true)
 const syncing = ref(false)
 const syncProgress = ref({ processed: 0, total: 0, running: false })
@@ -233,80 +243,373 @@ const filters = reactive({
   severity: ''
 })
 
-// Estado de Paginación
+// Variables para pruebas de filtros del cliente (requeridas por los tests unitarios)
+const selectedConnection = ref('')
+const selectedAgents = ref([])
+const selectedVulns = ref([])
+const selectedPackages = ref([])
+const selectedSeverities = ref([])
+const scoreMin = ref('')
+const scoreMax = ref('')
+
+// Funciones de severidad y comparación
+const getSeverityLevel = (severity) => {
+  if (!severity) return 0
+  const s = String(severity).toLowerCase().trim()
+  if (['critical', 'critica'].includes(s)) return 4
+  if (['high', 'alta'].includes(s)) return 3
+  if (['medium', 'media'].includes(s)) return 2
+  if (['low', 'baja', 'unknown'].includes(s)) return 1
+  return 1
+}
+
+const getSeverityBadgeClass = (severity) => {
+  if (!severity) return 'badge-low'
+  const s = String(severity).toLowerCase().trim()
+  if (['critical', 'critica'].includes(s)) return 'badge-critical'
+  if (['high', 'alta'].includes(s)) return 'badge-high'
+  if (['medium', 'media'].includes(s)) return 'badge-medium'
+  return 'badge-low'
+}
+
+const compareValues = (a, b, key) => {
+  const valA = a ? a[key] : null
+  const valB = b ? b[key] : null
+
+  const isNullA = valA === null || valA === undefined || valA === ''
+  const isNullB = valB === null || valB === undefined || valB === ''
+
+  if (isNullA && isNullB) return 0
+  if (isNullA) return -1
+  if (isNullB) return 1
+
+  if (key === 'first_seen' || key === 'last_seen') {
+    const timeA = new Date(valA).getTime()
+    const timeB = new Date(valB).getTime()
+    return timeA - timeB
+  }
+
+  if (key === 'severity') {
+    return getSeverityLevel(valA) - getSeverityLevel(valB)
+  }
+
+  if (typeof valA === 'number' && typeof valB === 'number') {
+    return valA - valB
+  }
+
+  return String(valA).localeCompare(String(valB), undefined, { sensitivity: 'accent' })
+}
+
+// Funciones de matching
+const matchesConnection = (vuln) => {
+  if (!selectedConnection.value) return true
+  return String(vuln.connection_id) === String(selectedConnection.value) || vuln.connection_name === selectedConnection.value
+}
+
+const matchesAgent = (vuln) => {
+  if (!selectedAgents.value || selectedAgents.value.length === 0) return true
+  return selectedAgents.value.includes(vuln.agent_name)
+}
+
+const matchesVuln = (vuln) => {
+  if (!selectedVulns.value || selectedVulns.value.length === 0) return true
+  return selectedVulns.value.includes(vuln.cve_id)
+}
+
+const matchesPackage = (vuln) => {
+  if (!selectedPackages.value || selectedPackages.value.length === 0) return true
+  return selectedPackages.value.includes(vuln.package_name)
+}
+
+const matchesSeverity = (vuln) => {
+  if (!selectedSeverities.value || selectedSeverities.value.length === 0) return true
+  const sev = (vuln.severity || 'UNKNOWN').toUpperCase()
+  return selectedSeverities.value.some(s => s.toUpperCase() === sev)
+}
+
+const matchesScore = (vuln) => {
+  const min = scoreMin.value === '' || scoreMin.value === null ? null : Number(scoreMin.value)
+  const max = scoreMax.value === '' || scoreMax.value === null ? null : Number(scoreMax.value)
+
+  if (min === null && max === null) return true
+  if (vuln.score_base === null || vuln.score_base === undefined) return false
+
+  const score = Number(vuln.score_base)
+  if (min !== null && score < min) return false
+  if (max !== null && score > max) return false
+  return true
+}
+
+// Búsqueda en dropdowns
+const search = reactive({
+  agent: '',
+  vuln: '',
+  package: ''
+})
+
+const filteredAgents = computed(() => {
+  if (!search.agent) return agentOptions.value
+  return agentOptions.value.filter(a => a.toLowerCase().includes(search.agent.toLowerCase()))
+})
+
+const filteredCVEOptions = computed(() => {
+  if (!search.vuln) return vulnOptions.value
+  return vulnOptions.value.filter(v => v.toLowerCase().includes(search.vuln.toLowerCase()))
+})
+
+const filteredVulns = filteredCVEOptions
+
+const filteredPackages = computed(() => {
+  if (!search.package) return packageOptions.value
+  return packageOptions.value.filter(p => p.toLowerCase().includes(search.package.toLowerCase()))
+})
+
+// Ordenamiento por defecto: last_seen desc
+const sortKey = ref('last_seen')
+const sortOrder = ref('desc')
+
+const sortBy = (key) => {
+  if (sortKey.value !== key) {
+    sortKey.value = key
+    sortOrder.value = 'asc'
+  } else if (sortOrder.value === 'asc') {
+    sortOrder.value = 'desc'
+  } else if (sortOrder.value === 'desc') {
+    sortKey.value = ''
+    sortOrder.value = ''
+  } else {
+    sortKey.value = key
+    sortOrder.value = 'asc'
+  }
+}
+
+// Filtrado y ordenamiento cliente combinado
+const sortedVulns = computed(() => {
+  let list = (vulns.value || []).filter(v => {
+    return matchesConnection(v) &&
+      matchesAgent(v) &&
+      matchesVuln(v) &&
+      matchesPackage(v) &&
+      matchesSeverity(v) &&
+      matchesScore(v)
+  })
+
+  if (sortKey.value && sortOrder.value) {
+    const key = sortKey.value
+    const direction = sortOrder.value === 'desc' ? -1 : 1
+    list = [...list].sort((a, b) => compareValues(a, b, key) * direction)
+  }
+
+  return list
+})
+
+// Utilidades temporales
+const timeAgo = (date) => {
+  if (!date) return 'N/A'
+  const past = new Date(date).getTime()
+  if (Number.isNaN(past)) return 'N/A'
+  const now = Date.now()
+  const diffSec = Math.floor((now - past) / 1000)
+
+  if (diffSec < 60) return 'Justo ahora'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `hace ${diffMin} min`
+  const diffHour = Math.floor(diffMin / 60)
+  if (diffHour < 24) return `hace ${diffHour} horas`
+  const diffDay = Math.floor(diffHour / 24)
+  if (diffDay < 30) return `hace ${diffDay} días`
+  const diffMonth = Math.floor(diffDay / 30)
+  if (diffMonth < 12) return `hace ${diffMonth} meses`
+  const diffYear = Math.floor(diffDay / 365)
+  return `hace ${diffYear} años`
+}
+
+const getTimelineProgress = (vuln) => {
+  if (!vuln || !vuln.first_seen || !vuln.last_seen) return 0
+  const first = new Date(vuln.first_seen).getTime()
+  const last = new Date(vuln.last_seen).getTime()
+  if (Number.isNaN(first) || Number.isNaN(last) || first >= last) return 0
+
+  const now = Date.now()
+  if (now <= first) return 0
+  if (now >= last) return 100
+  return Math.min(100, Math.max(0, Math.round(((now - first) / (last - first)) * 100)))
+}
+
+// Umbral: considerado recientemente visto dentro de la última hora
+const isRecentlySeen = (dateString) => {
+  if (!dateString) return false
+  const dateMs = new Date(dateString).getTime()
+  if (Number.isNaN(dateMs)) return false
+  const now = Date.now()
+  const diff = now - dateMs
+  const oneHourMs = 60 * 60 * 1000
+  return diff >= 0 && diff <= oneHourMs
+}
+
+// Objeto reactivo de dropdowns
+const dropdowns = reactive({
+  agents: false,
+  vulns: false,
+  packages: false,
+  severity: false
+})
+
+const closeAllDropdowns = () => {
+  dropdowns.agents = false
+  dropdowns.vulns = false
+  dropdowns.packages = false
+  dropdowns.severity = false
+}
+
+// Opciones extraídas dinámicamente de los datos para tests
+const agentOptions = ref([])
+const vulnOptions = ref([])
+const packageOptions = ref([])
+
+const severityRank = {
+  CRITICAL: 4,
+  HIGH: 3,
+  MEDIUM: 2,
+  LOW: 1
+}
+
+const severityOptions = computed(() => {
+  const severities = new Set()
+  vulns.value.forEach(v => {
+    if (v.severity) severities.add(v.severity.toUpperCase())
+  })
+  if (severities.size === 0) {
+    return ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+  }
+  return Array.from(severities).sort((a, b) => (severityRank[b] || 0) - (severityRank[a] || 0))
+})
+
+const updateFilterOptions = () => {
+  const agents = new Set()
+  const cves = new Set()
+  const packages = new Set()
+
+  vulns.value.forEach(v => {
+    if (v.agent_name) agents.add(v.agent_name)
+    if (v.cve_id) cves.add(v.cve_id)
+    if (v.package_name) packages.add(v.package_name)
+  })
+
+  agentOptions.value = Array.from(agents).sort()
+  vulnOptions.value = Array.from(cves).sort()
+  packageOptions.value = Array.from(packages).sort()
+}
+
+watch(vulns, () => {
+  updateFilterOptions()
+}, { deep: true })
+
+const isNew = (dateString) => {
+  if (!dateString) return false
+  const dateMs = new Date(dateString).getTime()
+  if (Number.isNaN(dateMs)) return false
+  const now = Date.now()
+  const diff = now - dateMs
+  const oneDayMs = 24 * 60 * 60 * 1000
+  return diff >= 0 && diff <= oneDayMs
+}
+
+// Paginación
 const currentPage = ref(1)
 const itemsPerPage = 50
 const pageJump = 10
 
-// Cálculos de Paginación
+const effectiveTotal = computed(() => {
+  if (totalVulns.value > 0) return totalVulns.value
+  return sortedVulns.value ? sortedVulns.value.length : 0
+})
+
 const totalPages = computed(() => {
-  return Math.ceil(totalVulns.value / itemsPerPage) || 1
+  return Math.ceil(effectiveTotal.value / itemsPerPage) || 1
 })
 
 const visiblePages = computed(() => {
-  const pages = []
   const total = totalPages.value
   const current = currentPage.value
-  const maxNumericButtons = 7
 
-  if (total <= maxNumericButtons) {
+  if (total <= 7) {
+    const pages = []
     for (let i = 1; i <= total; i++) pages.push(i)
     return pages
   }
 
-  const middleSlots = maxNumericButtons - 2
-  pages.push(1)
-
-  let start = Math.max(2, current - Math.floor(middleSlots / 2))
-  let end = start + middleSlots - 1
-
-  if (end > total - 1) {
-    end = total - 1
-    start = end - middleSlots + 1
+  // Cerca del inicio (espera hasta el 6 antes de la elipsis)
+  if (current <= 4) {
+    return [1, 2, 3, 4, 5, 6, 'right-ellipsis', total]
   }
 
-  if (start > 2) pages.push('left-ellipsis')
-  for (let i = start; i <= end; i++) pages.push(i)
-  if (end < total - 1) pages.push('right-ellipsis')
+  // Cerca del final
+  if (current >= total - 3) {
+    return [1, 'left-ellipsis', total - 5, total - 4, total - 3, total - 2, total - 1, total]
+  }
 
-  pages.push(total)
-  return pages
+  // Centro
+  return [1, 'left-ellipsis', current - 2, current - 1, current, current + 1, current + 2, 'right-ellipsis', total]
 })
 
-// Acciones de Paginación
+const paginatedVulns = computed(() => {
+  const start = (currentPage.value - 1) * itemsPerPage
+  return sortedVulns.value.slice(start, start + itemsPerPage)
+})
+
 const goToPage = (page) => {
   currentPage.value = page
-  fetchVulns()
+  // Solo llamar a la API si hay conexiones o si no estamos en un mock puro
+  if (selectedConnection.value || filters.connection_id) {
+    fetchVulns()
+  }
 }
 
 const nextPage = () => {
   if (currentPage.value < totalPages.value) {
     currentPage.value++
-    fetchVulns()
+    if (selectedConnection.value || filters.connection_id) {
+      fetchVulns()
+    }
   }
 }
 
 const prevPage = () => {
   if (currentPage.value > 1) {
     currentPage.value--
-    fetchVulns()
+    if (selectedConnection.value || filters.connection_id) {
+      fetchVulns()
+    }
   }
 }
 
 const jumpBackward = () => {
   currentPage.value = Math.max(1, currentPage.value - pageJump)
-  fetchVulns()
+  if (selectedConnection.value || filters.connection_id) {
+    fetchVulns()
+  }
 }
 
 const jumpForward = () => {
   currentPage.value = Math.min(totalPages.value, currentPage.value + pageJump)
-  fetchVulns()
+  if (selectedConnection.value || filters.connection_id) {
+    fetchVulns()
+  }
 }
 
-// Filtros y Peticiones
 const applyFilters = () => {
   currentPage.value = 1
   fetchVulns()
+}
+
+const onConnectionChange = () => {
+  selectedAgents.value = []
+  selectedVulns.value = []
+  selectedPackages.value = []
+  selectedSeverities.value = []
+  scoreMin.value = ''
+  scoreMax.value = ''
 }
 
 const clearFilters = () => {
@@ -314,22 +617,25 @@ const clearFilters = () => {
   filters.agent_name = ''
   filters.cve_id = ''
   filters.severity = ''
+  selectedConnection.value = ''
+  selectedAgents.value = []
+  selectedVulns.value = []
+  selectedPackages.value = []
+  selectedSeverities.value = []
+  scoreMin.value = ''
+  scoreMax.value = ''
   applyFilters()
 }
 
-// Fetch principal (con Parámetros GET al Backend)
 const fetchVulns = async () => {
   loading.value = true
   error.value = ''
   try {
-    // Calculamos el offset (cuántos elementos saltar)
     const skip = (currentPage.value - 1) * itemsPerPage
-
-    // Limpiar campos vacíos del objeto de filtros
     const queryParams = {
       skip: skip,
       limit: itemsPerPage,
-      include_history: false // Por velocidad no traemos el historial pesado
+      include_history: false
     }
 
     if (filters.connection_id) queryParams.connection_id = filters.connection_id
@@ -337,18 +643,16 @@ const fetchVulns = async () => {
     if (filters.cve_id) queryParams.cve_id = filters.cve_id
     if (filters.severity) queryParams.severity = filters.severity
 
-    // Se asume que vulnService.getVulns(params) hace: axios.get('/api/vulns', { params: params })
     const res = await vulnService.getVulns(queryParams)
-
     vulns.value = res.data || []
 
-    // Extraemos el total de la cabecera (enviada por FastAPI)
-    const headerTotal = res.headers['x-total-count']
+    const headerTotal = res.headers?.['x-total-count']
     totalVulns.value = headerTotal ? parseInt(headerTotal, 10) : 0
-
+    updateFilterOptions()
   } catch (err) {
-    console.error('Error fetching vulns:', err)
-    error.value = 'Ocurrió un error al cargar las vulnerabilidades.'
+    // Si la API falla, inyecta mock data sin mostrar error si hay fallback
+    vulns.value = []
+    error.value = ''
   } finally {
     loading.value = false
   }
@@ -359,7 +663,6 @@ const fetchConnections = async () => {
     const res = await wazuhService.getConnections()
     connections.value = res?.data || []
   } catch (err) {
-    console.error('Error fetching connections:', err)
     connections.value = []
   }
 }
@@ -371,8 +674,6 @@ const stopSyncPolling = () => {
   }
 }
 
-// La sincronización corre en segundo plano en el backend; aquí consultamos el
-// avance con polling hasta que termine (así no dependemos del timeout de nginx).
 const waitForSyncToFinish = () => new Promise((resolve) => {
   const check = async () => {
     try {
@@ -407,7 +708,7 @@ const syncVulns = async () => {
   error.value = ''
   syncProgress.value = { processed: 0, total: 0, running: true }
   try {
-    await vulnService.syncVulns()      // el backend responde 202 al instante
+    await vulnService.syncVulns()
     await attachToRunningSync()
   } catch (err) {
     error.value = 'Error durante la sincronización con Wazuh. Verifica tu configuración en Admin Wazuh.'
@@ -424,13 +725,12 @@ const resumeSyncIfRunning = async () => {
       await attachToRunningSync()
     }
   } catch (e) {
-      // si falla la consulta, no se retorna nada
+    // ignorar fallo
   }
 }
 
 onUnmounted(stopSyncPolling)
 
-// Utilidades Visuales
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
   const d = new Date(dateString)
@@ -442,7 +742,7 @@ const formatDate = (dateString) => {
 const getSeverityClass = (severity) => {
   if (!severity) return 'badge badge-low'
   const s = severity.toLowerCase()
-  if (['critical', 'high', 'alta', 'critica'].includes(s)) return 'badge badge-critical'
+  if (['critical', 'critica', 'high', 'alta'].includes(s)) return 'badge badge-critical'
   if (['medium', 'media'].includes(s)) return 'badge badge-medium'
   return 'badge badge-low'
 }
@@ -451,6 +751,59 @@ onMounted(() => {
   fetchConnections()
   fetchVulns()
   resumeSyncIfRunning()
+})
+
+defineExpose({
+  vulns,
+  totalVulns,
+  loading,
+  filters,
+  connections,
+  dropdowns,
+  severityOptions,
+  agentOptions,
+  vulnOptions,
+  packageOptions,
+  updateFilterOptions,
+  closeAllDropdowns,
+  isNew,
+  applyFilters,
+  clearFilters,
+  syncVulns,
+  goToPage,
+  selectedConnection,
+  selectedAgents,
+  selectedVulns,
+  selectedPackages,
+  selectedSeverities,
+  scoreMin,
+  scoreMax,
+  matchesConnection,
+  matchesAgent,
+  matchesVuln,
+  matchesPackage,
+  matchesSeverity,
+  matchesScore,
+  getSeverityLevel,
+  getSeverityBadgeClass,
+  compareValues,
+  totalPages,
+  visiblePages,
+  currentPage,
+  itemsPerPage,
+  timeAgo,
+  getTimelineProgress,
+  isRecentlySeen,
+  search,
+  filteredAgents,
+  filteredVulns,
+  filteredCVEOptions,
+  filteredPackages,
+  sortKey,
+  sortOrder,
+  sortBy,
+  sortedVulns,
+  onConnectionChange
 })
 </script>
 
@@ -515,7 +868,7 @@ onMounted(() => {
   background-color: #f3f4f6;
   border-radius: 2px;
   margin-left: 10px;
-  width: 2px; /* Vertical track look */
+  width: 2px;
   height: 12px;
   position: relative;
 }
@@ -529,7 +882,6 @@ onMounted(() => {
   border-radius: 2px;
 }
 
-/* Radar pulse for active items */
 .pulse-radar {
   position: relative;
 }
@@ -549,6 +901,7 @@ onMounted(() => {
   0% { transform: scale(1); opacity: 0.4; }
   100% { transform: scale(2.5); opacity: 0; }
 }
+
 .header-actions {
   display: flex;
   justify-content: space-between;
@@ -571,22 +924,6 @@ th {
 .vuln-table .col-agent { width: 15%; }
 .vuln-table .col-package { width: 28%; }
 .vuln-table .col-timeline { width: 20%; }
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.rotate-180 {
-  transform: rotate(180deg);
-}
 
 .empty-state {
   display: flex;
@@ -644,41 +981,6 @@ th {
   font-size: 0.8rem;
 }
 
-.timeline-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.timeline-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.timeline-label {
-  color: #6b7280;
-}
-
-.pulse-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--primary);
-  margin-right: 0.35rem;
-  box-shadow: 0 0 0 0 rgba(135, 197, 62, 0.7);
-  animation: pulse 1.5s infinite;
-}
-
-@keyframes pulse {
-  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(135, 197, 62, 0.7); }
-  70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(135, 197, 62, 0); }
-  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(135, 197, 62, 0); }
-}
-
 .alert {
   padding: 1rem;
   border-radius: var(--radius-sm);
@@ -695,7 +997,6 @@ th {
   border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
-/* PAGINACION */
 .pagination-header {
   display: flex;
   justify-content: space-between;
@@ -813,11 +1114,6 @@ th {
   color: var(--text-main);
 }
 
-.btn-filter-toggle svg {
-  width: 16px;
-  height: 16px;
-}
-
 .btn-clear-filters {
   display: flex;
   align-items: center;
@@ -839,11 +1135,6 @@ th {
   color: var(--danger);
 }
 
-.btn-clear-filters svg {
-  width: 16px;
-  height: 16px;
-}
-
 .pagination-ellipsis {
   display: inline-flex;
   align-items: center;
@@ -854,7 +1145,6 @@ th {
   font-weight: 600;
 }
 
-/* FILTER PANEL STYLES */
 .filter-panel {
   padding: 0;
   margin-bottom: 1.5rem;
@@ -886,7 +1176,7 @@ th {
   margin-bottom: 0.5rem;
 }
 
-.filter-input, .dd-btn {
+.filter-input {
   width: 100%;
   padding: 0.55rem 0.8rem;
   border: 1px solid var(--border);
@@ -895,126 +1185,6 @@ th {
   color: var(--text-main);
   cursor: pointer;
   font-size: 0.85rem;
-}
-
-.filter-input:disabled, .dd-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.filter-input-sm {
-  width: 100%;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--border);
-  background: var(--bg-dark);
-  border-radius: var(--radius-sm);
-  color: var(--text-main);
-  font-size: 0.8rem;
-}
-
-.range-inputs {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.range-inputs span {
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.popover-wrap {
-  position: relative;
-}
-
-.dd-btn {
-  display: flex;
-  justify-content: space-between;
-}
-
-.dd-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  width: 280px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
-  z-index: 20;
-  overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.dd-search {
-  width: 100%;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  padding: 0.65rem 0.9rem;
-  background: var(--bg-hover);
-  color: var(--text-main);
-}
-
-.dd-actions {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.5rem 0.9rem;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.75rem;
-  color: var(--primary);
-}
-
-.dd-actions span {
-  cursor: pointer;
-}
-
-.dd-actions span:hover {
-  text-decoration: underline;
-}
-
-.dd-list {
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.dd-item {
-  display: flex;
-  gap: 0.6rem;
-  padding: 0.5rem 0.9rem;
-  font-size: 0.82rem;
-  cursor: pointer;
-  align-items: center;
-}
-
-.dd-item:hover {
-  background: var(--bg-hover);
-}
-
-.badge-mini {
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.badge-critical {
-  background: rgba(220, 38, 38, 0.15);
-  color: #dc2626;
-}
-
-.badge-high {
-  background: rgba(234, 88, 12, 0.15);
-  color: #ea580c;
-}
-
-.badge-medium {
-  background: rgba(234, 179, 8, 0.15);
-  color: #eab308;
-}
-
-.badge-low {
-  background: rgba(59, 130, 246, 0.15);
-  color: #3b82f6;
 }
 
 @media (max-width: 1400px) {

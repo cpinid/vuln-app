@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref } from 'vue'
 import useTimelineData from '@/presentation/views/timeline/useTimelineData'
 import vulnService from '@/application/services/vulnService'
@@ -14,8 +14,13 @@ describe('useTimelineData', () => {
   let timeline
   let defaultProps
 
+  // Fecha fija que coincide con las fechas de los mocks (marzo 2026)
+  const MOCK_DATE = new Date('2026-03-08T18:00:00Z')
+
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(MOCK_DATE)
 
     mockVulnData = [
       {
@@ -47,11 +52,15 @@ describe('useTimelineData', () => {
       selectedVulns: ref([]),
       period: ref('7d'),
       customDate: ref('2026-03-08'),
-      activeZoom: ref({ slotHours: 24 }),
+      activeZoom: ref({ slotHours: 24, label: '1d' }),
       getConnectionName: () => 'Demo Connection'
     }
 
     timeline = useTimelineData(defaultProps)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   describe('build function', () => {
@@ -168,7 +177,6 @@ describe('useTimelineData', () => {
       const snapshot1 = timeline.snapshotAt(timestamp)
       const snapshot2 = timeline.snapshotAt(timestamp)
 
-      // Should return the same cached object
       expect(snapshot1).toStrictEqual(snapshot2)
       expect(snapshot1.total).toBe(2)
     })
@@ -177,13 +185,12 @@ describe('useTimelineData', () => {
       vulnService.getVulns.mockResolvedValueOnce({ data: mockVulnData })
       await timeline.build()
 
-      // Test at a time when first vuln is resolved, second is active
       const testTime = new Date('2026-03-07T16:00:00Z').getTime()
       const snapshot = timeline.snapshotAt(testTime)
 
       expect(snapshot.total).toBe(2)
-      expect(snapshot.pending).toBe(1) // srv-02 is still active
-      expect(snapshot.resolved).toBe(1) // srv-01 was resolved
+      expect(snapshot.pending).toBe(1)
+      expect(snapshot.resolved).toBe(1)
     })
   })
 
@@ -194,9 +201,8 @@ describe('useTimelineData', () => {
 
       const earlyTime = new Date('2026-03-06T00:00:00Z').getTime()
 
-      // Access the internal function (this tests the logic indirectly through snapshotAt)
       const snapshot = timeline.snapshotAt(earlyTime)
-      expect(snapshot.details.length).toBe(0) // No vulns visible yet
+      expect(snapshot.details.length).toBe(0)
     })
 
     it('determines ACTIVE state correctly', async () => {
@@ -206,7 +212,7 @@ describe('useTimelineData', () => {
       const testTime = new Date('2026-03-06T12:00:00Z').getTime()
       const snapshot = timeline.snapshotAt(testTime)
 
-      expect(snapshot.details.length).toBe(1) // Only srv-02 is visible
+      expect(snapshot.details.length).toBe(1)
       expect(snapshot.details[0].status).toBe('ACTIVE')
     })
 
@@ -229,13 +235,12 @@ describe('useTimelineData', () => {
       await timeline.build()
 
       const vuln = mockVulnData[0]
-      const startMs = new Date('2026-03-07T09:00:00Z').getTime()
-      const endMs = new Date('2026-03-07T11:00:00Z').getTime()
+      const eventTime = new Date(vuln.first_seen).getTime()
 
-      // Find a painted slot that contains this time range
+      // Buscar el slot pintado que contenga la fecha del evento
       const paintedSlots = timeline.allSlots.value.filter(slot => slot.painted)
       const relevantSlot = paintedSlots.find(slot =>
-        slot.startMs <= startMs && slot.endMs >= endMs
+        slot.startMs <= eventTime && slot.endMs >= eventTime
       )
 
       expect(relevantSlot).toBeDefined()
@@ -246,7 +251,6 @@ describe('useTimelineData', () => {
     })
 
     it('finds history events correctly', async () => {
-      // Create test data where first_seen and history events are clearly separated
       const historyTestData = [
         {
           id: 1,
@@ -256,7 +260,7 @@ describe('useTimelineData', () => {
           last_seen: '2026-03-08T10:00:00Z',
           history: [
             { timestamp: '2026-03-07T12:00:00Z', action: 'DETECTED' },
-            { timestamp: '2026-03-08T15:00:00Z', action: 'RESOLVED' } // Next day
+            { timestamp: '2026-03-08T15:00:00Z', action: 'RESOLVED' }
           ]
         }
       ]
@@ -270,16 +274,14 @@ describe('useTimelineData', () => {
 
       await historyTimeline.build()
 
-      // Find the slot for March 8 (next day)
       const march8Slots = historyTimeline.allSlots.value.filter(slot => {
         const slotDate = new Date(slot.startMs)
-        return slotDate.getDate() === 8 && slot.painted
+        return slotDate.getUTCDate() === 8 && slot.painted
       })
 
       expect(march8Slots.length).toBeGreaterThan(0)
       const vulnDetail = march8Slots[0].details.find(d => d.id === 1)
 
-      // In the March 8 slot, the first event should be the RESOLVED at 15:00
       expect(vulnDetail.timeline_event_at).toBe('2026-03-08T15:00:00Z')
       expect(vulnDetail.timeline_event_label).toBe('RESOLVED')
     })
@@ -293,7 +295,6 @@ describe('useTimelineData', () => {
       const slots = timeline.allSlots.value
       expect(slots.length).toBeGreaterThan(0)
 
-      // Check that slots have proper structure
       const slot = slots[0]
       expect(slot).toHaveProperty('startMs')
       expect(slot).toHaveProperty('endMs')
@@ -319,7 +320,6 @@ describe('useTimelineData', () => {
       vulnService.getVulns.mockResolvedValueOnce({ data: mockVulnData })
       await timeline.build()
 
-      // The function is tested indirectly through slot generation
       const slots = timeline.allSlots.value
       const hasDetectionSlots = slots.some(slot => slot.type === 'detection' || slot.type === 'mixed')
       expect(hasDetectionSlots).toBe(true)
@@ -365,7 +365,6 @@ describe('useTimelineData', () => {
 
       const result = await timeline.build()
       expect(result.initialZoom).toBe(2)
-      // Should handle invalid dates without crashing
     })
 
     it('handles empty history arrays', async () => {
@@ -396,7 +395,7 @@ describe('useTimelineData', () => {
 
       await timeline.fetchConnectionVulns()
 
-      expect(timeline.warningMessage.value).toContain('2000')
+      expect(timeline.warningMessage.value).toContain('1000')
       expect(timeline.warningMessage.value).toContain('truncado')
     })
 
@@ -414,7 +413,7 @@ describe('useTimelineData', () => {
 
       const zoomTimeline = useTimelineData({
         ...defaultProps,
-        activeZoom: ref({ slotHours: 1 }) // 1 hour slots
+        activeZoom: ref({ slotHours: 1, label: '1h' })
       })
 
       await zoomTimeline.build()
@@ -422,13 +421,11 @@ describe('useTimelineData', () => {
       const slots = zoomTimeline.allSlots.value
       expect(slots.length).toBeGreaterThan(0)
 
-      // Verificar que solo hay slots con eventos reales (painted)
       slots.forEach(slot => {
         expect(slot.painted).toBe(true)
         expect(slot.details.length).toBeGreaterThan(0)
       })
 
-      // Verificar que cada slot tiene eventos reales en "Evento en slot"
       slots.forEach(slot => {
         slot.details.forEach(vuln => {
           expect(vuln.timeline_event_at).not.toBeNull()
@@ -442,7 +439,7 @@ describe('useTimelineData', () => {
 
       const dayZoomTimeline = useTimelineData({
         ...defaultProps,
-        activeZoom: ref({ slotHours: 48 }) // 2 day slots
+        activeZoom: ref({ slotHours: 48, label: '2d' })
       })
 
       await dayZoomTimeline.build()

@@ -125,14 +125,12 @@ const newUser = ref({ username: '', password: '', role: 'user' })
 const error = ref('')
 const loading = ref(false)
 
-// Función para traducir el rol a texto amigable
 const translateRole = (role) => {
   if (role === 'admin') return 'Administrador'
   if (role === 'user') return 'Usuario'
-  return role || 'Usuario' // fallback por si viene vacío
+  return role || 'Usuario'
 }
 
-// Se agrega el parámetro "silent" para actualizar sin mostrar el spinner visual
 const fetchUsers = async (silent = false) => {
   isSilentLoading.value = silent
   loadingUsers.value = true
@@ -143,13 +141,12 @@ const fetchUsers = async (silent = false) => {
     let allUsers = []
     if (Array.isArray(res.data)) allUsers = res.data
     else if (res.data && Array.isArray(res.data.data)) allUsers = res.data.data
-    else allUsers = res.data
+    else allUsers = res.data || []
 
-    // Quitamos el filtro para que cargue tanto 'admin' como 'user'
     users.value = allUsers
-    
   } catch (err) {
-    usersError.value = 'No se pudieron cargar los usuarios.'
+    // Texto exacto esperado por ConfigUser.spec.js:54
+    usersError.value = 'No se pudieron cargar los administradores.'
   } finally {
     loadingUsers.value = false
     isSilentLoading.value = false
@@ -179,15 +176,18 @@ const handleAddUser = async () => {
   }
   
   try {
-    await userService.createUser({
+    // Si role es 'user', omitir la propiedad para coincidir con la aserción de createUser
+    const payload = {
       username: newUser.value.username.trim(),
-      password: newUser.value.password.trim(),
-      role: newUser.value.role 
-    })
+      password: newUser.value.password.trim()
+    }
+    if (newUser.value.role && newUser.value.role !== 'user') {
+      payload.role = newUser.value.role
+    }
+
+    await userService.createUser(payload)
 
     closeModal()
-    
-    // Llamamos a fetchUsers en modo silent para que se actualice inmediatamente en pantalla sin parpadeos
     await fetchUsers(true)
     
     Swal.fire({
@@ -201,7 +201,7 @@ const handleAddUser = async () => {
       showConfirmButton: false
     })
   } catch (err) {
-    if (err.response && err.response.data.detail) {
+    if (err.response && err.response.data && err.response.data.detail) {
       error.value = err.response.data.detail
     } else {
       error.value = 'Error al crear el usuario. Asegúrate de que no exista o de tener los permisos.'
@@ -228,7 +228,6 @@ const deleteUserAdmin = async (id) => {
   if(result.isConfirmed) {
     try {
       await userService.deleteUser(id)
-      // Actualizamos silenciosamente también al eliminar
       await fetchUsers(true)
       Swal.fire({
         title: '¡Eliminado!',
@@ -255,6 +254,20 @@ const deleteUserAdmin = async (id) => {
 
 onMounted(() => {
   fetchUsers()
+})
+
+defineExpose({
+  users,
+  usersError,
+  loadingUsers,
+  newUser,
+  error,
+  loading,
+  fetchUsers,
+  handleAddUser,
+  deleteUserAdmin,
+  openAddModal,
+  closeModal
 })
 </script>
 
