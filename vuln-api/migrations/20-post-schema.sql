@@ -28,32 +28,15 @@ CREATE INDEX IF NOT EXISTS idx_wazuh_vuln_status ON wazuh_vulnerabilities (statu
 
 
 CREATE OR REPLACE FUNCTION dwell_days(first_seen timestamptz, last_seen timestamptz)
-RETURNS double precision LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-    SELECT EXTRACT(EPOCH FROM (last_seen - first_seen)) / 86400.0;
-$$;
-
--- Dias desde que se detectó hasta ahora
-CREATE OR REPLACE FUNCTION total_age_days(first_seen timestamptz)
-RETURNS double precision LANGUAGE sql STABLE PARALLEL SAFE AS $$
-    SELECT EXTRACT(EPOCH FROM (now() - first_seen)) / 86400.0;
-$$;
-
--- marcar casilla
-CREATE OR REPLACE FUNCTION vulns_in_range(
-    p_start timestamptz,
-    p_end timestamptz,
-    p_connection_id integer DEFAULT NULL,
-    p_severity text DEFAULT NULL
-)
-RETURNS SETOF wazuh_vulnerabilities
-LANGUAGE plpgsql STABLE AS $$
+RETURNS double precision LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
 BEGIN
-    RETURN QUERY
-    SELECT *
-    FROM wazuh_vulnerabilities v
-    WHERE v.detected_at >=p_start
-        AND v.detected_at < p_end
-        AND (p_connection_id IS NULL OR v.connection_id = p_connection_id)
-        AND (p_severity IS NULL OR v.severity = p_severity);
+    RETURN EXTRACT(EPOCH FROM (last_seen - first_seen)) / 86400.0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION total_age_days(first_seen timestamptz)
+RETURNS double precision LANGUAGE plpgsql STABLE PARALLEL SAFE AS $$
+BEGIN
+    RETURN EXTRACT(EPOCH FROM (now() - first_seen)) / 86400.0;
 END;
 $$;
