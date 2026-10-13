@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session, selectinload
-from sqlalchemy import func
+#from sqlalchemy import func
+from app.core.dbFunctions import DwellDays, TotalAgeDays
 
 from app.db import get_db, SessionLocal
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
@@ -134,14 +135,20 @@ def list_vulns(
     status: Optional[str] = None,
     cve_id: Optional[str] = None,
     agent_name: Optional[str] = None,
+    first_seen_since: Optional[datetime] = None,
+    first_seen_until: Optional[datetime] = None,
     include_history: bool = Query(False, description="Incluir el historial completo de la vulnerabilidad"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     query = db.query(
         WazuhVulnerability,
-        (func.extract('epoch', WazuhVulnerability.last_seen - WazuhVulnerability.first_seen) / 86400.0).label("dwell_time_days"),
-        (func.extract('epoch', func.now() - WazuhVulnerability.first_seen) / 86400.0).label("total_age_days")
+        DwellDays(
+            WazuhVulnerability.first_seen, WazuhVulnerability.last_seen
+        ).label("dwell_time_days"),
+        TotalAgeDays(
+            WazuhVulnerability.first_seen
+        ).label("total_age_days"),
     )
 
     # Aplicar filtros de búsqueda
@@ -155,7 +162,10 @@ def list_vulns(
         query = query.filter(WazuhVulnerability.cve_id.ilike(f"%{cve_id}%"))
     if agent_name:
         query = query.filter(WazuhVulnerability.agent_name.ilike(f"%{agent_name}%"))
-
+    if first_seen_since:
+        query = query.filter(WazuhVulnerability.first_seen >= first_seen_since)
+    if first_seen_until:
+        query = query.filter(WazuhVulnerability.first_seen < first_seen_until)
     # Calcular el total de elementos antes de paginar para informar al frontend
     total_count = query.count()
     response.headers["X-Total-Count"] = str(total_count)

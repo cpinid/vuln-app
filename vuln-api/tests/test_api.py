@@ -1,12 +1,13 @@
 import pytest
 import os
+
 os.environ["ENCRYPTION_KEY"] = "V3pXU0Y1ZzV3S09SclpIbmVyeXpZREp3Y0p6S2pYUTQ="
 os.environ["SECRET_KEY"] = "supersecret"
 from unittest.mock import patch
 from app.models import User, WazuhConnection, WazuhVulnerability, VulnerabilityHistory
 from app.services.cryptoService import hash_password, encrypt
 from app.core.exceptions import InvalidToken, UserNotFoundError
-
+from datetime import datetime
 
 
 #helpers
@@ -76,7 +77,7 @@ def test_login_fail(client):
         client.post("/auth/login", data={"username": "wrong", "password": "password"})
 
 def test_login_inactive_user(client, db_session):
-    _create_user(db_session, is_active=False) 
+    _create_user(db_session, is_active=False)
     res = client.post("/auth/login", data={"username": "admin", "password": "admin"})
     assert res.status_code == 200
 
@@ -202,15 +203,15 @@ def test_get_me(client, db_session):
 
 def test_get_me_is_active_false_after_deactivation(client, db_session):
     _create_user(db_session)
-    headers = _get_headers(client) 
+    headers = _get_headers(client)
     me = client.get("/users/me", headers=headers).json()
 
     user = db_session.query(User).filter_by(id=me["id"]).first()
     user.is_active = False
     db_session.commit()
 
-    res = client.get("/users/me", headers=headers) 
-    assert res.json()["is_active"] is False 
+    res = client.get("/users/me", headers=headers)
+    assert res.json()["is_active"] is False
 
 
 #users crud
@@ -435,6 +436,62 @@ def test_list_vulns_shows_connection_name(mock_fetch, client, db_session):
     assert len(res_list) == 1
     assert res_list[0].get("connection_name") == "myconn"
 
+def test_list_vulns_date_range(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+
+    v_old = WazuhVulnerability(
+        connection_id=conn.id, status="ACTIVE", cve_id="CVE-OLD",
+        agent_id="001", package_name="pkg", package_version="1",
+        first_seen=datetime(2024, 1, 1, 12, 0, 0),
+    )
+    v_new = WazuhVulnerability(
+        connection_id=conn.id, status="ACTIVE", cve_id="CVE-NEW",
+        agent_id="001", package_name="pkg", package_version="2",
+        first_seen=datetime(2025, 6, 1, 12, 0, 0),
+    )
+    db_session.add_all([v_old, v_new])
+    db_session.commit()
+
+    headers = _get_headers(client)
+
+    # since: solo la nueva
+    res = client.get("/vulns?first_seen_since=2025-01-01T00:00:00", headers=headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 1
+    assert data[0]["cve_id"] == "CVE-NEW"
+    assert res.headers["x-total-count"] == "1"
+
+    # until: solo la vieja
+    res2 = client.get("/vulns?first_seen_until=2025-01-01T00:00:00", headers=headers)
+    data2 = res2.json()
+    assert len(data2) == 1
+    assert data2[0]["cve_id"] == "CVE-OLD"
+
+    # sin filtro: las dos
+    assert len(client.get("/vulns", headers=headers).json()) == 2
+
+
+def test_list_vulns_dwell_and_age(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+
+    v = WazuhVulnerability(
+        connection_id=conn.id, status="ACTIVE", cve_id="CVE-DWELL",
+        agent_id="001", package_name="pkg", package_version="1.0",
+        first_seen=datetime(2024, 1, 1, 0, 0, 0),
+        last_seen=datetime(2024, 1, 11, 0, 0, 0),
+    )
+    db_session.add(v)
+    db_session.commit()
+
+    data = client.get("/vulns", headers=_get_headers(client)).json()
+    assert len(data) == 1
+    # 11 - 1 = 10 días, calculado por DwellDays (fallback julianday en SQLite)
+    assert data[0]["dwell_time_days"] == pytest.approx(10.0)
+    assert data[0]["total_age_days"] is not None
+    assert data[0]["total_age_days"] > 0
 
 # fetch vulns
 
@@ -454,23 +511,23 @@ def test_resolved_vuln_gets_reopened(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
     headers = _get_headers(client)
-    
+
     # 1ra Sincronización
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     vuln = db_session.query(WazuhVulnerability).first()
     vuln.status = "RESOLVED"
     db_session.commit()
-    
+
     # 2da Sincronización
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     db_session.refresh(vuln)
-    
+
     assert vuln.status == "ACTIVE"
     actions = [h.action for h in db_session.query(VulnerabilityHistory).all()]
     assert "REOPENED" in actions
     assert vuln.first_seen is not None
     assert vuln.last_seen is not None
-    
+
     # Solución: Ignoramos los microsegundos para que SQLite no rompa la prueba
     assert vuln.last_seen.replace(microsecond=0) >= vuln.first_seen.replace(microsecond=0)
 
@@ -521,12 +578,12 @@ def test_vuln_without_cve_id_is_skipped(mock_fetch, client, db_session):
 def test_list_vulns_pagination_and_headers(client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
-    
+
     # Agregados agent_id, package_name y package_version para cumplir NOT NULL
     for i in range(5):
         v = WazuhVulnerability(
-            connection_id=conn.id, 
-            status="ACTIVE", 
+            connection_id=conn.id,
+            status="ACTIVE",
             cve_id=f"CVE-2023-000{i}",
             severity="High",
             agent_id="001",
@@ -539,7 +596,7 @@ def test_list_vulns_pagination_and_headers(client, db_session):
     res = client.get("/vulns?skip=0&limit=2", headers=_get_headers(client))
     assert res.status_code == 200
     data = res.json()
-    
+
     assert len(data) == 2
     assert "x-total-count" in res.headers
     assert res.headers["x-total-count"] == "5"
@@ -548,7 +605,7 @@ def test_list_vulns_pagination_and_headers(client, db_session):
 def test_list_vulns_filters(client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
-    
+
     v1 = WazuhVulnerability(connection_id=conn.id, status="ACTIVE", cve_id="CVE-2023-1111", severity="Critical", agent_name="ubuntu", agent_id="001", package_name="pkg1", package_version="1.0")
     v2 = WazuhVulnerability(connection_id=conn.id, status="ACTIVE", cve_id="CVE-2023-2222", severity="Low", agent_name="windows", agent_id="002", package_name="pkg2", package_version="2.0")
     db_session.add_all([v1, v2])
@@ -570,7 +627,7 @@ def test_list_vulns_filters(client, db_session):
 def test_list_vulns_history_flag(client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
-    
+
     v = WazuhVulnerability(connection_id=conn.id, status="ACTIVE", cve_id="CVE-2023-TEST", agent_id="001", package_name="pkg", package_version="1.0")
     db_session.add(v)
     db_session.flush()
