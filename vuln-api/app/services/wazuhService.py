@@ -1,25 +1,30 @@
 # app/services/wazuh.py
 import os
-import base64
-import requests
-
 from datetime import datetime, timezone
+from typing import Any, Generator
 from urllib.parse import urlparse, quote
+
+import requests
 from sqlalchemy.orm import Session
 
-from app.models.wazuhVulnerabilityModel import WazuhVulnerability
+from app.core.exceptions import NotFoundInDb, InvalidError, SSLError, ConnectionTimeoutError
+from app.core.wazuhServerToken import WazuhServerToken
 from app.models.vulnerabilityHistory import VulnerabilityHistory
 from app.models.wazuhConnection import WazuhConnection
-from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLError, ConnectionTimeoutError
-from app.services.securityService import verifyDomain, get_auth_header
-
-
+from app.models.wazuhGroupModel import WazuhGroup, RawWazuhGroup
+from app.models.wazuhVulnerabilityModel import WazuhVulnerability
+from app.services.cryptoService import decrypt
+from app.services.securityService import verifyDomain, get_auth_header, get_token_header
 
 VULN_INDEX = "wazuh-states-vulnerabilities-*"
 VERIFY_SSL = os.getenv("VERIFY_SSL", "True").lower() == "true"
 raw_allowlist = os.getenv("DOMAINS_ALLOWLIST", "localhost")
 DOMAINS_ALLOWLIST = {d.strip().lower() for d in raw_allowlist.split(",") if d.strip()}
-#revisar
+
+token_list: dict[int, WazuhServerToken] = {}
+
+
+# revisar
 def _handle_existing_vuln(db: Session, existing: WazuhVulnerability, vuln: dict) -> None:
     if existing.status == "RESOLVED":
         existing.status = "ACTIVE"
@@ -45,21 +50,22 @@ def _handle_existing_vuln(db: Session, existing: WazuhVulnerability, vuln: dict)
     if existing.score_base != new_score:
         existing.score_base = new_score
 
+
 def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: set):
     # BULK UPDATE de resolución masiva ultrarrápida
     missing_ids = set(active_vuln_dict.keys()) - seen_vuln_ids
     if not missing_ids:
         return
-        
+
     missing_list = list(missing_ids)
-    
+
     # 1. Actualizar estado a RESOLVED de un golpe
     for i in range(0, len(missing_list), 5000):
-        chunk = missing_list[i:i+5000]
+        chunk = missing_list[i:i + 5000]
         db.query(WazuhVulnerability).filter(WazuhVulnerability.id.in_(chunk)).update(
             {"status": "RESOLVED"}, synchronize_session=False
         )
-        
+
     # 2. Insertar historial masivo
     history_batch = [
         VulnerabilityHistory(
@@ -69,7 +75,9 @@ def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: s
         ) for vid in missing_list
     ]
     db.add_all(history_batch)
-#revisar
+
+
+# revisar
 def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> int:
     count = 0
     seen_vuln_ids = set()
@@ -78,9 +86,9 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
     # 1. Diccionario en memoria
     # Cargar TODAS las vulnerabilidades (Activas y Resueltas) para evitar duplicados
     all_vulns_in_db = db.query(WazuhVulnerability).filter_by(connection_id=conn_id).all()
-    
-    db_vuln_lookup = { (v.agent_id, v.cve_id, v.package_name, v.package_version): v for v in all_vulns_in_db }
-    
+
+    db_vuln_lookup = {(v.agent_id, v.cve_id, v.package_name, v.package_version): v for v in all_vulns_in_db}
+
     # Pero el diccionario de "ausentes" solo debe monitorear las que actualmente están ACTIVAS
     active_vuln_dict = {v.id: v for v in all_vulns_in_db if v.status == "ACTIVE"}
     new_vulns_batch = []
@@ -136,15 +144,16 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
                     last_seen=detected_at,
                 )
                 new_vulns_batch.append(new_vuln)
-                
+
             count += 1
 
         # Insertar nuevas vulnerabilidades en lotes
         if len(new_vulns_batch) >= BATCH_SIZE:
             db.add_all(new_vulns_batch)
-            db.flush() 
+            db.flush()
             history_batch = [
-                VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED", details="Vulnerabilidad identificada por primera vez")
+                VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED",
+                                     details="Vulnerabilidad identificada por primera vez")
                 for nv in new_vulns_batch
             ]
             db.add_all(history_batch)
@@ -157,7 +166,8 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
         db.add_all(new_vulns_batch)
         db.flush()
         history_batch = [
-            VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED", details="Vulnerabilidad identificada por primera vez")
+            VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED",
+                                 details="Vulnerabilidad identificada por primera vez")
             for nv in new_vulns_batch
         ]
         db.add_all(history_batch)
@@ -169,25 +179,35 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
     if seen_vuln_ids:
         seen_list = list(seen_vuln_ids)
         for i in range(0, len(seen_list), BATCH_SIZE):
-            chunk = seen_list[i:i+BATCH_SIZE]
+            chunk = seen_list[i:i + BATCH_SIZE]
             db.query(WazuhVulnerability).filter(WazuhVulnerability.id.in_(chunk)).update(
                 {"last_seen": now}, synchronize_session=False
             )
 
     _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
     return count
-#Revisar
-def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
-    if not (indexer_url):
+
+
+def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str) -> Generator[list[Any], Any, None]:
+    """
+    Obtiene todas las vulnerabilidades desde una conexión de Wazuh.
+
+    No modifica la base de datos, para eso usar sync_all_vulns.
+    :param indexer_url: URL del indexador de Wazuh
+    :param wazuh_user: Usuario del indexador de Wazuh
+    :param wazuh_password: Contraseña del indexador de Wazuh
+    :return: Generador de vulnerabilidades
+    """
+    if not indexer_url:
         raise ValueError(f"URL no permitida: {indexer_url}")
-        
+
     parsed = urlparse(indexer_url)
     safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
-    
+
     url = f"{safe_base_url}/{VULN_INDEX}/_search?scroll=2m"
     headers = get_auth_header(wazuh_user, wazuh_password)
     body = {
-        "size": 5000, # Descarga de a 5000
+        "size": 5000,  # Descarga de a 5000
         "_source": True,
         "query": {"match_all": {}}
     }
@@ -196,7 +216,7 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
     try:
         resp = requests.post(url, json=body, headers=headers, verify=VERIFY_SSL, timeout=300)
         resp.raise_for_status()
-        
+
         data = resp.json()
         scroll_id = data.get("_scroll_id")
         hits = data.get("hits", {}).get("hits", [])
@@ -213,7 +233,7 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
                 timeout=60
             )
             scroll_resp.raise_for_status()
-            
+
             scroll_data = scroll_resp.json()
             scroll_id = scroll_data.get("_scroll_id")
             hits = scroll_data.get("hits", {}).get("hits", [])
@@ -231,10 +251,74 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str):
             except Exception as e:
                 print(f"Error limpiando scroll: {e}")
 
-#TEstea si se puede establecer conexion con el servidor de wazuh
-#1- Verifica si el dominio esta en la lista de dominios
-#2- Intenta generar la cabezera del http
-#3- Se genera la cabezera del http y se intenta acceder a ella, si puede, la devuelve + 200, si no, excepciones
+
+def fetch_all_groups(conn: WazuhConnection) -> list[RawWazuhGroup]:
+    """
+    Obtiene todas las vulnerabilidades desde una conexión de Wazuh.
+
+    No modifica la base de datos, para eso usar sync_all_vulns.
+    :param conn: Conexión a Wazuh
+    :return: Generador de vulnerabilidades
+    """
+    server_token = get_or_update_token(conn)
+    headers = get_token_header(server_token.token)
+    url = f"{conn.server_url}/groups"
+    resp = requests.get(url, headers=headers, verify=VERIFY_SSL, timeout=300)
+    resp.raise_for_status()
+    data = resp.json()
+    return list(map(RawWazuhGroup, data['data']['affected_items']))
+
+
+def process_wazuh_groups(db: Session, conn_id: int, new_groups: list[RawWazuhGroup]) -> int:
+    existing_groups = db.query(WazuhGroup).filter_by(connection_id=conn_id).all()
+    group_lookup = {g.name: g for g in existing_groups}
+    count = 0
+    for group in new_groups:
+        existing = group_lookup.get(group.name)
+        if existing and group.name == existing.name:
+            existing.agent_count = group.count
+            db.add(existing)
+            group_lookup.pop(group.name)
+        else:
+            new_group = WazuhGroup(
+                connection_id=conn_id,
+                name=group.name,
+                agent_count=group.count
+            )
+            db.add(new_group)
+        count += 1
+    for name, group in group_lookup.items():
+        group.deleted = True
+        db.add(group)
+    db.flush()
+    return count
+
+
+def sync_from_indexer(db: Session, conn: WazuhConnection) -> list[int]:
+    """
+    Sincroniza todas las vulnerabilidades y grupos de agentes desde una conexión de Wazuh a la base de datos.
+    :param db: Conexión a la base de datos
+    :param conn: Conexión a Wazuh
+    :return: Lista de cantidad de vulnerabilidades añadidas, y cantidad de grupos añadidos
+    """
+    raw_groups = fetch_all_groups(conn)
+    group_count = process_wazuh_groups(db, conn.id, raw_groups)
+
+    raw_vulns = fetch_all_vulns(
+        conn.indexer_url,
+        conn.indexer_user,
+        decrypt(conn.indexer_password),
+    )
+    vuln_count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
+
+    db.commit()
+    return [vuln_count, group_count]
+
+
+# TEstea si se puede establecer conexion con el servidor de wazuh
+# 1- Verifica si el dominio esta en la lista de dominios
+# 2- Intenta generar la cabezera del http
+# 3- Se genera la cabezera del http y se intenta acceder a ella, si puede, la devuelve + 200, si no, excepciones
 def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> bool:
     verifyDomain(indexer_url, DOMAINS_ALLOWLIST)
     try:
@@ -243,7 +327,7 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
         headers = get_auth_header(wazuh_user, wazuh_password)
     except Exception as exc:
         raise InvalidError(f"Error al procesar la url o credenciales") from exc
-    
+
     try:
         resp = requests.get(safe_url, headers=headers, verify=VERIFY_SSL, timeout=10)
         return resp.status_code == 200
@@ -254,10 +338,24 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
     except requests.exceptions.RequestException as exc:
         raise ConnectionError(f"Fallo al conectar con el servidor: {exc}") from exc
 
-#Obtiene todas las conecciones que estan guardadas en la base de datos, 
+
+# Obtiene todas las conecciones que estan guardadas en la base de datos,
 # solo del wazuh y sus agentes, no las vulnerabilidades como tal
 def getAllWazuhConnectionsInDb(db: Session):
     try:
         return db.query(WazuhConnection).all()
     except:
         raise NotFoundInDb(f"No se han encontrado conexiones en la base de datos")
+
+
+def get_or_update_token(conn: WazuhConnection) -> WazuhServerToken:
+    server_token = token_list.get(conn.id)
+    if (server_token is None) or server_token.is_expired():
+        url = f"{conn.server_url}/security/user/authenticate"
+        headers = get_auth_header(conn.server_user, decrypt(conn.server_password))
+        resp = requests.post(url, headers=headers, verify=VERIFY_SSL, timeout=300)
+        resp.raise_for_status()
+        data = resp.json()
+        server_token = WazuhServerToken(data['data']['token'])
+        token_list[conn.id] = server_token
+    return server_token

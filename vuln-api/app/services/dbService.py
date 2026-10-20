@@ -15,8 +15,11 @@ def guardarConexionDB(request: WazuhConnectionRequest, db: Session):
     conn = WazuhConnection(
         name=request.name,
         indexer_url=request.indexer_url,
-        wazuh_user=request.wazuh_user,
-        wazuh_password=encrypt(request.wazuh_password),
+        indexer_user=request.indexer_user,
+        indexer_password=encrypt(request.indexer_password),
+        server_url=request.server_url,
+        server_user=request.server_user,
+        server_password=encrypt(request.server_password),
         tested=True,
         last_tested_at=func.now(),
         last_test_ok=True,

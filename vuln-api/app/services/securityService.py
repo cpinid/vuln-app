@@ -39,6 +39,10 @@ def get_auth_header(user: str, password: str):
     return {"Authorization": f"Basic {encoded_auth}", 
             "Content-Type": "application/json"}
 
+
+def get_token_header(token: str):
+    return {"Authorization": f"Bearer {token}"}
+
 def getWazuhUrl(indexer_url: str, wzU: str, wzP: str):
     parsed = urlparse(indexer_url)
     safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"

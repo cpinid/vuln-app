@@ -13,7 +13,7 @@ from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
 from app.services.authService import get_current_user
 from app.services.cryptoService import decrypt
-from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer
 
 router = APIRouter(prefix="/vulns", tags=["Vulnerabilities"])
 
@@ -48,14 +48,11 @@ def _sync_all_connections():
             sync_state["current_connection"] = conn.name
             try:
                 #REVISAR
-                raw_vulns = fetch_all_vulns(
-                    conn.indexer_url,
-                    conn.wazuh_user,
-                    decrypt(conn.wazuh_password),
-                )
-                count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
-                db.commit()
-                sync_state["results"].append({"connection": conn.name, "synced": count, "ok": True})
+                count_list = sync_from_indexer(db, conn)
+                vuln_count = count_list[0]
+                group_count = count_list[1]
+                #TODO Enviar cantidad de grupos modificados
+                sync_state["results"].append({"connection": conn.name, "synced": vuln_count, "ok": True})
             except Exception as e:
                 db.rollback()
                 sync_state["results"].append({"connection": conn.name, "ok": False, "error": str(e)})
@@ -107,8 +104,8 @@ def sync_all_connections(
         try:
             raw_vulns = fetch_all_vulns(
                 conn.indexer_url,
-                conn.wazuh_user,
-                decrypt(conn.wazuh_password),
+                conn.indexer_user,
+                decrypt(conn.indexer_password),
             )
 
             count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)

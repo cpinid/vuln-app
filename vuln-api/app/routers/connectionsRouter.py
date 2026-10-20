@@ -41,7 +41,7 @@ def create_connection(request: WazuhConnectionRequest, current_user: User = Depe
         raise HTTPException(status_code=400, detail="Ya existe una conexión con ese nombre")
     
     try:
-        ok = test_connection(request.indexer_url, request.wazuh_user, request.wazuh_password)
+        ok = test_connection(request.indexer_url, request.indexer_user, request.indexer_password)
     except(InvalidError, SSLError, ConnectionError, DomainNotFound, ValueError) as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -84,9 +84,9 @@ def update_connection(
 
     conn.name = request.name
     conn.indexer_url = request.indexer_url
-    conn.wazuh_user = request.wazuh_user
-    if request.wazuh_password:
-        conn.wazuh_password = encrypt(request.wazuh_password)
+    conn.indexer_user = request.indexer_user
+    if request.indexer_password:
+        conn.indexer_password = encrypt(request.indexer_password)
     db.commit()
     return {"message": "Conexión actualizada"}
 
@@ -114,7 +114,7 @@ def test_wazuh_connection(
     if not conn:
         raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
 
-    ok = test_connection(conn.indexer_url, conn.wazuh_user, decrypt(conn.wazuh_password))
+    ok = test_connection(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
 
     conn.tested = True
     conn.last_tested_at = func.now()
@@ -136,7 +136,7 @@ def sync_connection(
     if not conn.is_active:
         raise HTTPException(status_code=400, detail="La conexión está inactiva")
 
-    raw_vulns = fetch_all_vulns(conn.indexer_url, conn.wazuh_user, decrypt(conn.wazuh_password))
+    raw_vulns = fetch_all_vulns(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
     count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
     db.commit()
 
