@@ -32,7 +32,8 @@
               <tr>
                 <th class="col-id">ID</th>
                 <th class="col-name">Nombre</th>
-                <th class="col-indexer">Indexer URL</th>
+                <th class="col-indexer">Wazuh Indexer</th>
+                <th class="col-server">Wazuh Server</th>
                 <th class="col-status">Estado</th>
                 <th class="col-last-test">Último Test</th>
                 <th class="col-test-ok">Test OK?</th>
@@ -44,6 +45,7 @@
                 <td>{{ conn.id }}</td>
                 <td class="font-medium text-black">{{ conn.name }}</td>
                 <td>{{ conn.indexer_url }}</td>
+                <td>{{ conn.server_url }}</td>
                 <td>
                   <span v-if="conn.is_active" class="badge badge-success">ACTIVO</span>
                   <span v-else class="badge badge-low">INACTIVO</span>
@@ -94,24 +96,50 @@
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">URL del Indexer</label>
+            <label class="form-label">URL de Wazuh Indexer</label>
             <div class="input-icon">
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-              <input type="url" v-model="newConn.indexer_url" class="form-input" required placeholder="https://indexer-url:9200">
+              <input type="url" v-model="newConn.indexer_url" class="form-input" required placeholder="https://wazuh.indexer:9200">
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Usuario Wazuh</label>
+            <label class="form-label">Usuario de Wazuh Indexer</label>
             <div class="input-icon">
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-              <input type="text" v-model="newConn.wazuh_user" class="form-input" required placeholder="admin">
+              <input type="text" v-model="newConn.indexer_user" class="form-input" required placeholder="admin">
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Contraseña Wazuh <span v-if="isEditing" style="font-weight:400; color:var(--text-muted);"></span></label>
+            <label class="form-label">Contraseña de Wazuh Indexer</label>
             <div class="input-icon">
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <input :type="showPassword ? 'text' : 'password'" v-model="newConn.wazuh_password" class="form-input" :required="!isEditing" placeholder="••••••••">
+              <input :type="showPassword ? 'text' : 'password'" v-model="newConn.indexer_password" class="form-input" :required="!isEditing" placeholder="••••••••">
+              <button type="button" class="eye-btn" @click="showPassword = !showPassword">
+                <svg v-if="!showPassword" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">URL de Wazuh Server</label>
+            <div class="input-icon">
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
+              <input type="url" v-model="newConn.server_url" class="form-input" required placeholder="https://wazuh.manager:55000">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Usuario de Wazuh Server</label>
+            <div class="input-icon">
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <input type="text" v-model="newConn.server_user" class="form-input" required placeholder="admin">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Contraseña de Wazuh Server</label>
+            <div class="input-icon">
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              <input :type="showPassword ? 'text' : 'password'" v-model="newConn.server_password" class="form-input" :required="!isEditing" placeholder="••••••••">
               <button type="button" class="eye-btn" @click="showPassword = !showPassword">
                 <svg v-if="!showPassword" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                 <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
@@ -151,7 +179,7 @@ const isEditing = ref(false)
 const creatingConn = ref(false)
 const showPassword = ref(false)
 const newConnError = ref('')
-const newConn = ref({ id: null, name: '', indexer_url: '', wazuh_user: '', wazuh_password: '' })
+const newConn = ref({ id: null, name: '', indexer_url: '', indexer_user: '', indexer_password: '', server_url: '', server_user: '', server_password: '' })
 
 
 const fetchConnections = async () => {
@@ -171,18 +199,21 @@ const fetchConnections = async () => {
 
 const openAddModal = () => {
   isEditing.value = false
-  newConn.value = { id: null, name: '', indexer_url: '', wazuh_user: '', wazuh_password: '' }
+  newConn.value = { id: null, name: '', indexer_url: '', indexer_user: '', indexer_password: '', server_url: '', server_user: '', server_password: '' }
   showAddModal.value = true
 }
 
 const openEditModal = (conn) => {
   isEditing.value = true
   newConn.value = { 
-    id: conn.id, 
-    name: conn.name, 
+    id: conn.id,
+    name: conn.name,
     indexer_url: conn.indexer_url, 
-    wazuh_user: conn.wazuh_user, 
-    wazuh_password: '' 
+    indexer_user: conn.indexer_user, 
+    indexer_password: '',
+    server_url: conn.server_url, 
+    server_user: conn.server_user, 
+    server_password: '' 
   }
   showAddModal.value = true
 }
@@ -190,7 +221,7 @@ const openEditModal = (conn) => {
 const closeModal = () => {
   showAddModal.value = false
   newConnError.value = ''
-  newConn.value = { id: null, name: '', indexer_url: '', wazuh_user: '', wazuh_password: '' }
+  newConn.value = { id: null, name: '', indexer_url: '', indexer_user: '', indexer_password: '', server_url: '', server_user: '', server_password: '' }
   isEditing.value = false
 }
 
@@ -202,14 +233,20 @@ const submitConnection = async () => {
     const payload = {
       name: newConn.value.name.trim(),
       indexer_url: newConn.value.indexer_url.trim(),
-      wazuh_user: newConn.value.wazuh_user.trim(),
-      wazuh_password: newConn.value.wazuh_password.trim()
+      indexer_user: newConn.value.indexer_user.trim(),
+      indexer_password: newConn.value.indexer_password.trim(),
+      server_url: newConn.value.server_url.trim(),
+      server_user: newConn.value.server_user.trim(),
+      server_password: newConn.value.server_password.trim()
     }
 
     const isInvalid = newConn.value.name === '' || 
                      newConn.value.indexer_url === '' || 
-                     newConn.value.wazuh_user === '' || 
-                     (!isEditing.value && newConn.value.wazuh_password === '')
+                     newConn.value.indexer_user === '' || 
+                     (!isEditing.value && newConn.value.indexer_password === '')
+                     newConn.value.server_url === '' || 
+                     newConn.value.server_user === '' || 
+                     (!isEditing.value && newConn.value.server_password === '')
 
     if (isInvalid) {
       newConnError.value = 'Por favor, completa todos los campos requeridos.'
