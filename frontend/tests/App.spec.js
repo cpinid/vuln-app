@@ -96,6 +96,7 @@ describe('App.vue', () => {
     it('logs out and clears localStorage', async () => {
         localStorage.setItem('token', 'fake-token')
         localStorage.setItem('username', 'admin')
+        localStorage.setItem('role', 'admin')
 
         const wrapper = mount(App, {
             global: {
@@ -108,6 +109,7 @@ describe('App.vue', () => {
 
         expect(localStorage.getItem('token')).toBeNull()
         expect(localStorage.getItem('username')).toBeNull()
+        expect(localStorage.getItem('role')).toBeNull()
         expect(mockPush).toHaveBeenCalledWith('/login')
     })
     it('navigates to timeline when clicking timeline link', async () => {
@@ -126,7 +128,7 @@ describe('App.vue', () => {
     expect(mockPush).toHaveBeenCalledWith('/timeline')
   })
 
-  it('navigates to config-user when clicking administrar usuarios', async () => {
+  it('can not click administrar usuarios as a regular user', async () => {
     const wrapper = mount(App, {
       global: {
         stubs: ['router-view', 'router-link']
@@ -137,9 +139,7 @@ describe('App.vue', () => {
       el.text().includes('Administrar usuarios')
     )
 
-    await configUserLink.trigger('click')
-
-    expect(mockPush).toHaveBeenCalledWith('/config-user')
+    expect(configUserLink).toBe(undefined)
   })
 
   it('navigates to config-wazuh when clicking wazuh config link', async () => {
@@ -177,6 +177,7 @@ describe('App.vue', () => {
   it('updates username when route changes and user is authenticated', async () => {
     localStorage.setItem('token', 'fake-token')
     localStorage.setItem('username', 'sebastian')
+    localStorage.setItem('role', 'admin')
 
     const wrapper = mount(App, {
         global: {

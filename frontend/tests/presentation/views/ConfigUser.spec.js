@@ -75,7 +75,7 @@ describe('ConfigUser.vue', () => {
 
         await wrapper.find('.btn-primary').trigger('click')
 
-        wrapper.vm.newUser.username = 'new_admin'
+        wrapper.vm.newUser.username = 'new_user'
         wrapper.vm.newUser.password = 'SuperSecret123'
 
         userService.createUser.mockResolvedValueOnce({})
@@ -84,8 +84,9 @@ describe('ConfigUser.vue', () => {
         await flushPromises()
 
         expect(userService.createUser).toHaveBeenCalledWith({
-            username: 'new_admin',
-            password: 'SuperSecret123'
+            username: 'new_user',
+            password: 'SuperSecret123',
+            role: 'user'
         })
         expect(wrapper.vm.showAddModal).toBe(false)
         expect(userService.getUsers).toHaveBeenCalledTimes(2) // 1 initial, 1 after add

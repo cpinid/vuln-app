@@ -22,7 +22,7 @@ vi.mock('sweetalert2', () => ({
 
 describe('ConfigWazuh.vue', () => {
     const mockConnections = [
-        { id: 1, name: 'Prod Cluster', indexer_url: 'https://prod:9200', wazuh_user: 'admin', is_active: true }
+        { id: 1, name: 'Prod Cluster', indexer_url: 'https://prod:9200', indexer_user: 'admin', server_url: 'https://prod:55000', server_user: 'admin', is_active: true }
     ]
 
     beforeEach(() => {
@@ -90,8 +90,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = ''
         wrapper.vm.newConn.indexer_url = 'https://test:9200'
-        wrapper.vm.newConn.wazuh_user = 'admin'
-        wrapper.vm.newConn.wazuh_password = 'password123'
+        wrapper.vm.newConn.indexer_user = 'admin'
+        wrapper.vm.newConn.indexer_password = 'password123'
+        wrapper.vm.newConn.server_url = 'https://test:55000'
+        wrapper.vm.newConn.server_user = 'admin'
+        wrapper.vm.newConn.server_password = 'password123'
 
         await wrapper.find('form').trigger('submit.prevent')
         await flushPromises()
@@ -109,8 +112,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = 'Test Connection'
         wrapper.vm.newConn.indexer_url = ''
-        wrapper.vm.newConn.wazuh_user = 'admin'
-        wrapper.vm.newConn.wazuh_password = 'password123'
+        wrapper.vm.newConn.indexer_user = 'admin'
+        wrapper.vm.newConn.indexer_password = 'password123'
+        wrapper.vm.newConn.server_url = 'https://test:55000'
+        wrapper.vm.newConn.server_user = 'admin'
+        wrapper.vm.newConn.server_password = 'password123'
 
         await wrapper.find('form').trigger('submit.prevent')
         await flushPromises()
@@ -119,7 +125,7 @@ describe('ConfigWazuh.vue', () => {
         expect(wazuhService.createConnection).not.toHaveBeenCalled()
     })
 
-    it('shows error when wazuh_user field is empty', async () => {
+    it('shows error when indexer_user field is empty', async () => {
         const wrapper = mount(ConfigWazuh)
         await flushPromises()
 
@@ -128,8 +134,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = 'Test Connection'
         wrapper.vm.newConn.indexer_url = 'https://test:9200'
-        wrapper.vm.newConn.wazuh_user = ''
-        wrapper.vm.newConn.wazuh_password = 'password123'
+        wrapper.vm.newConn.indexer_user = ''
+        wrapper.vm.newConn.indexer_password = 'password123'
+        wrapper.vm.newConn.server_url = 'https://test:55000'
+        wrapper.vm.newConn.server_user = 'admin'
+        wrapper.vm.newConn.server_password = 'password123'
 
         await wrapper.find('form').trigger('submit.prevent')
         await flushPromises()
@@ -138,7 +147,7 @@ describe('ConfigWazuh.vue', () => {
         expect(wazuhService.createConnection).not.toHaveBeenCalled()
     })
 
-    it('shows error when wazuh_password field is empty on create', async () => {
+    it('shows error when indexer_password field is empty on create', async () => {
         const wrapper = mount(ConfigWazuh)
         await flushPromises()
 
@@ -147,8 +156,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = 'Test Connection'
         wrapper.vm.newConn.indexer_url = 'https://test:9200'
-        wrapper.vm.newConn.wazuh_user = 'admin'
-        wrapper.vm.newConn.wazuh_password = ''
+        wrapper.vm.newConn.indexer_user = 'admin'
+        wrapper.vm.newConn.indexer_password = ''
+        wrapper.vm.newConn.server_url = 'https://test:55000'
+        wrapper.vm.newConn.server_user = 'admin'
+        wrapper.vm.newConn.server_password = 'password123'
 
         await wrapper.find('form').trigger('submit.prevent')
         await flushPromises()
@@ -168,8 +180,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = 'New Connection'
         wrapper.vm.newConn.indexer_url = 'https://new:9200'
-        wrapper.vm.newConn.wazuh_user = 'newadmin'
-        wrapper.vm.newConn.wazuh_password = 'newpass123'
+        wrapper.vm.newConn.indexer_user = 'newadmin'
+        wrapper.vm.newConn.indexer_password = 'newpass123'
+        wrapper.vm.newConn.server_url = 'https://new:55000'
+        wrapper.vm.newConn.server_user = 'newadmin'
+        wrapper.vm.newConn.server_password = 'newpass123'
 
         wazuhService.createConnection.mockResolvedValueOnce({ data: {} })
 
@@ -179,8 +194,11 @@ describe('ConfigWazuh.vue', () => {
         expect(wazuhService.createConnection).toHaveBeenCalledWith({
             name: 'New Connection',
             indexer_url: 'https://new:9200',
-            wazuh_user: 'newadmin',
-            wazuh_password: 'newpass123'
+            indexer_user: 'newadmin',
+            indexer_password: 'newpass123',
+            server_url: 'https://new:55000',
+            server_user: 'newadmin',
+            server_password: 'newpass123'
         })
         expect(wrapper.vm.showAddModal).toBe(false)
     })
@@ -337,8 +355,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = '  Padded Name  '
         wrapper.vm.newConn.indexer_url = '  https://test:9200  '
-        wrapper.vm.newConn.wazuh_user = '  admin  '
-        wrapper.vm.newConn.wazuh_password = '  password  '
+        wrapper.vm.newConn.indexer_user = '  admin  '
+        wrapper.vm.newConn.indexer_password = '  password  '
+        wrapper.vm.newConn.server_url = '  https://test:55000  '
+        wrapper.vm.newConn.server_user = '  admin  '
+        wrapper.vm.newConn.server_password = '  password  '
 
         wazuhService.createConnection.mockResolvedValueOnce({ data: {} })
 
@@ -348,8 +369,11 @@ describe('ConfigWazuh.vue', () => {
         expect(wazuhService.createConnection).toHaveBeenCalledWith({
             name: 'Padded Name',
             indexer_url: 'https://test:9200',
-            wazuh_user: 'admin',
-            wazuh_password: 'password'
+            indexer_user: 'admin',
+            indexer_password: 'password',
+            server_url: 'https://test:55000',
+            server_user: 'admin',
+            server_password: 'password'
         })
     })
 
@@ -362,8 +386,11 @@ describe('ConfigWazuh.vue', () => {
 
         wrapper.vm.newConn.name = 'Test'
         wrapper.vm.newConn.indexer_url = 'https://test:9200'
-        wrapper.vm.newConn.wazuh_user = 'admin'
-        wrapper.vm.newConn.wazuh_password = 'pass'
+        wrapper.vm.newConn.indexer_user = 'admin'
+        wrapper.vm.newConn.indexer_password = 'pass'
+        wrapper.vm.newConn.server_url = 'https://test:55000'
+        wrapper.vm.newConn.server_user = 'admin'
+        wrapper.vm.newConn.server_password = 'pass'
 
         wazuhService.createConnection.mockRejectedValueOnce({
             response: { data: {} }

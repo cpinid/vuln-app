@@ -4,6 +4,8 @@ import Login from '@/presentation/views/Login.vue'
 import authService from '@/application/services/authService'
 import userService from '@/application/services/userService'
 
+const EXAMPLE_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwicm9sZSI6ImFkbWluIiwiZXhwIjoxNTE2MjM5MDIyfQ.ARFhIxPr0QZ_WH5Uby0qag5HKckDFapqhDG72nVfne8'
+
 // Mock services
 vi.mock('@/application/services/authService', () => ({
     default: {
@@ -58,7 +60,7 @@ describe('Login.vue', () => {
     it('redirects to dashboard on successful login', async () => {
         const wrapper = mount(Login)
 
-        authService.login.mockResolvedValueOnce({ data: { access_token: 'fake-token' } })
+        authService.login.mockResolvedValueOnce({ data: { access_token: EXAMPLE_TOKEN } })
         userService.getUserMe.mockResolvedValueOnce({ data: { is_default_password: false } })
 
         // Set input values
@@ -71,14 +73,14 @@ describe('Login.vue', () => {
         await new Promise(r => setTimeout(r, 10))
 
         expect(authService.login).toHaveBeenCalled()
-        expect(localStorage.getItem('token')).toBe('fake-token')
+        expect(localStorage.getItem('token')).toBe(EXAMPLE_TOKEN)
         expect(mockPush).toHaveBeenCalledWith('/dashboard')
     })
 
     it('redirects to change-password if is_default_password is true', async () => {
         const wrapper = mount(Login)
 
-        authService.login.mockResolvedValueOnce({ data: { access_token: 'fake-token' } })
+        authService.login.mockResolvedValueOnce({ data: { access_token: EXAMPLE_TOKEN } })
         userService.getUserMe.mockResolvedValueOnce({ data: { is_default_password: true } })
 
         // Set input values
@@ -127,7 +129,7 @@ describe('Login.vue', () => {
         const wrapper = mount(Login)
 
         wrapper.vm.error = 'Previous error'
-        authService.login.mockResolvedValueOnce({ data: { access_token: 'token123' } })
+        authService.login.mockResolvedValueOnce({ data: { access_token: EXAMPLE_TOKEN } })
         userService.getUserMe.mockResolvedValueOnce({ data: { is_default_password: false } })
 
         wrapper.vm.username = 'admin'
@@ -142,7 +144,7 @@ describe('Login.vue', () => {
     it('stores username in localStorage on successful login', async () => {
         const wrapper = mount(Login)
 
-        authService.login.mockResolvedValueOnce({ data: { access_token: 'token123' } })
+        authService.login.mockResolvedValueOnce({ data: { access_token: EXAMPLE_TOKEN } })
         userService.getUserMe.mockResolvedValueOnce({ data: { is_default_password: false } })
 
         wrapper.vm.username = 'testuser'
@@ -166,7 +168,7 @@ describe('Login.vue', () => {
         const wrapper = mount(Login)
 
         authService.login.mockImplementationOnce(
-            () => new Promise(r => setTimeout(() => r({ data: { access_token: 'token' } }), 50))
+            () => new Promise(r => setTimeout(() => r({ data: { access_token: EXAMPLE_TOKEN } }), 50))
         )
         userService.getUserMe.mockResolvedValueOnce({ data: { is_default_password: false } })
 
@@ -198,7 +200,7 @@ describe('Login.vue', () => {
         expect(wrapper.vm.error).toBe('Invalid credentials')
 
         // Second attempt with success
-        authService.login.mockResolvedValueOnce({ data: { access_token: 'token' } })
+        authService.login.mockResolvedValueOnce({ data: { access_token: EXAMPLE_TOKEN } })
         userService.getUserMe.mockResolvedValueOnce({ data: { is_default_password: false } })
         
         wrapper.vm.password = 'correct'
