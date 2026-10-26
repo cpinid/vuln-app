@@ -42,7 +42,10 @@ def get_current_user(db: Session, token: str = Depends(oauth2_scheme)):
         return user
 
 #Crea un usuario nuevo verificando que no exista alguien del mismo nombre
-def createUser(request: NewUserRequest, db: Session):
+def createUser(request: NewUserRequest, db: Session, current_user: User):
+    if current_user.role != "admin":
+        raise RoleCantDo(f"Solo un administrador crear usuarios")
+
     if not verifyUserName(request.username, db):
         new_user = User(
             username=request.username, 
@@ -59,6 +62,9 @@ def createUser(request: NewUserRequest, db: Session):
     
 #Permite borrar un usuario existente, esto deberia ser solo para administrador, creo que esta en el endpoint
 def deleteUser(user_id: int, db: Session, current_user: User):
+    if current_user.role != "admin":
+        raise RoleCantDo(f"Solo un administrador puede eliminar usuarios")
+
     if(user_id == current_user.id):
         raise UserIsSame(f"No puedes eliminarte a ti mismo!")
     user = findUserByFilter("id", db, user_id)

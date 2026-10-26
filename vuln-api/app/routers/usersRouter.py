@@ -30,7 +30,7 @@ def get_user_me(current_user: User = Depends(get_current_user)):
 @router.post("/management/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def create_user(request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return createUser(request, db)
+        return createUser(request, db, current_user)
     except UsernameAlreadyExistsError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
