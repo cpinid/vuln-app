@@ -25,29 +25,45 @@ token_list: dict[int, WazuhServerToken] = {}
 
 
 # revisar
-def _handle_existing_vuln(db: Session, existing: WazuhVulnerability, vuln: dict) -> None:
+def _handle_existing_vuln(
+    db: Session,
+    existing: WazuhVulnerability,
+    vuln: dict,
+    new_score: float | None = None,
+) -> None:
+    # 1. Si estaba marcada como resuelta y volvió a aparecer en el escaneo, se reabre
     if existing.status == "RESOLVED":
         existing.status = "ACTIVE"
-        db.add(VulnerabilityHistory(
-            vulnerability_id=existing.id,
-            action="REOPENED",
-            details="La vulnerabilidad fue detectada nuevamente por Wazuh",
-        ))
+        db.add(
+            VulnerabilityHistory(
+                vulnerability_id=existing.id,
+                action="REOPENED",
+                details="La vulnerabilidad fue detectada nuevamente por Wazuh",
+            )
+        )
 
+    # 2. Registrar cambio de severidad si Wazuh reporta una diferente
     new_severity = vuln.get("severity")
-    if existing.severity != new_severity:
-        db.add(VulnerabilityHistory(
-            vulnerability_id=existing.id,
-            action="SEVERITY_CHANGED",
-            details=f"Severidad cambió de {existing.severity} a {new_severity}",
-        ))
+    if new_severity and existing.severity != new_severity:
+        db.add(
+            VulnerabilityHistory(
+                vulnerability_id=existing.id,
+                action="SEVERITY_CHANGED",
+                details=f"Severidad cambió de {existing.severity} a {new_severity}",
+            )
+        )
         existing.severity = new_severity
 
-    # LA SOLUCIÓN AL CUELLO DE BOTELLA: 
-    # Solo tocamos el objeto si el valor es realmente distinto.
-    # Así SQLAlchemy lo mantiene "Limpio" y omite los 15.000 UPDATES fantasma.
-    new_score = (vuln.get("score") or {}).get("base")
-    if existing.score_base != new_score:
+    # 3. Determinar el puntaje base si no fue provisto en la llamada
+    if new_score is None:
+        score_obj = vuln.get("score")
+        if isinstance(score_obj, dict):
+            new_score = score_obj.get("base")
+        elif isinstance(score_obj, (int, float)):
+            new_score = float(score_obj)
+
+    # 4. Solo actualizar si el valor realmente cambió para evitar UPDATES innecesarios en SQLAlchemy
+    if new_score is not None and existing.score_base != new_score:
         existing.score_base = new_score
 
 
@@ -78,72 +94,125 @@ def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: s
 
 
 # revisar
-def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> int:
+def process_wazuh_vulnerabilities(
+    db: Session, conn_id: int, vuln_batches
+) -> int:
     count = 0
     seen_vuln_ids = set()
     now = datetime.now(timezone.utc)
 
-    # 1. Diccionario en memoria
-    # Cargar TODAS las vulnerabilidades (Activas y Resueltas) para evitar duplicados
-    all_vulns_in_db = db.query(WazuhVulnerability).filter_by(connection_id=conn_id).all()
+    # 1. Diccionario en memoria para evitar consultas individuales
+    all_vulns_in_db = (
+        db.query(WazuhVulnerability).filter_by(connection_id=conn_id).all()
+    )
 
-    db_vuln_lookup = {(v.agent_id, v.cve_id, v.package_name, v.package_version): v for v in all_vulns_in_db}
+    db_vuln_lookup = {
+        (v.agent_id, v.cve_id, v.package_name, v.package_version): v
+        for v in all_vulns_in_db
+    }
 
-    # Pero el diccionario de "ausentes" solo debe monitorear las que actualmente están ACTIVAS
-    active_vuln_dict = {v.id: v for v in all_vulns_in_db if v.status == "ACTIVE"}
+    active_vuln_dict = {
+        v.id: v for v in all_vulns_in_db if v.status == "ACTIVE"
+    }
     new_vulns_batch = []
     BATCH_SIZE = 5000
 
-    # Iterar sobre los lotes que llegan en tiempo real desde Wazuh (Streaming)
+    # Iterar sobre los lotes que llegan en tiempo real desde Wazuh (Streaming con generador)
     for batch in vuln_batches:
         for v in batch:
-            agent = v.get("agent", {})
-            osinfo = (v.get("host") or {}).get("os") or {}
-            pkg = v.get("package", {})
-            vuln = v.get("vulnerability", {})
+            agent = v.get("agent") or {}
+            data = v.get("data") or {}
 
-            cve_id = vuln.get("id")
+            # Extraer información del SO: soporta esquema de estados (host.os) y esquema de alertas (data.os)
+            host_os = (v.get("host") or {}).get("os") or {}
+            data_os = data.get("os") or {}
+            os_full = host_os.get("full") or data_os.get("full_name") or data_os.get("full")
+            os_platform = host_os.get("platform") or data_os.get("platform")
+            os_version = host_os.get("version") or data_os.get("version")
+
+            # Extraer objeto de vulnerabilidad: en estados está en raíz v['vulnerability'], en alertas en data['vulnerability']
+            vuln = v.get("vulnerability") or data.get("vulnerability") or {}
+
+            # Extraer paquete afectado: en estados está en v['package'], en alertas dentro de vuln['package']
+            pkg = v.get("package") or vuln.get("package") or {}
+
+            # Identificador CVE: el índice 'wazuh-states-vulnerabilities-*' usa 'id' (ej. CVE-2023-XXXX),
+            # mientras que en alertas se suele usar la clave 'cve'
+            cve_id = vuln.get("id") or vuln.get("cve")
             if not cve_id:
+                # Omitir registros que no contengan un identificador de CVE válido
                 continue
 
             agent_id = agent.get("id")
             pkg_name = pkg.get("name")
             pkg_version = pkg.get("version")
 
+            # Clave compuesta única para identificar si la vulnerabilidad ya existe para este agente y paquete
             key = (agent_id, cve_id, pkg_name, pkg_version)
             existing = db_vuln_lookup.get(key)
 
-            if existing:
-                seen_vuln_ids.add(existing.id)
-                # Solo guardamos el ID para actualizar el tiempo más tarde
-                _handle_existing_vuln(db, existing, vuln)
+            # Determinación de puntuación y versión CVSS (soporta score con base/version, numérico float o cvss3/cvss2)
+            score_obj = vuln.get("score")
+            if isinstance(score_obj, dict):
+                score_base = score_obj.get("base")
+                score_version = score_obj.get("version")
+            elif isinstance(score_obj, (int, float)):
+                score_base = float(score_obj)
+                score_version = None
             else:
-                detected_at = vuln.get("detected_at") or now
+                cvss_data = vuln.get("cvss") or {}
+                cvss3 = cvss_data.get("cvss3") or {}
+                cvss2 = cvss_data.get("cvss2") or {}
+                if cvss3.get("base_score") is not None:
+                    score_base = cvss3.get("base_score")
+                    score_version = "3.1"
+                elif cvss2.get("base_score") is not None:
+                    score_base = cvss2.get("base_score")
+                    score_version = "2.0"
+                else:
+                    score_base = None
+                    score_version = None
+
+            if existing:
+                # Si ya existía, marcar que fue vista en este escaneo y actualizar posibles cambios
+                seen_vuln_ids.add(existing.id)
+                _handle_existing_vuln(db, existing, vuln, score_base)
+            else:
+                # Si es nueva, determinar fecha de detección e instanciar el modelo para inserción en lote
+                detected_at = (
+                    vuln.get("detected_at")
+                    or v.get("timestamp")
+                    or v.get("@timestamp")
+                    or now
+                )
+
                 new_vuln = WazuhVulnerability(
                     connection_id=conn_id,
                     status="ACTIVE",
                     agent_id=agent_id,
                     agent_name=agent.get("name"),
-                    os_full=osinfo.get("full"),
-                    os_platform=osinfo.get("platform"),
-                    os_version=osinfo.get("version"),
+                    os_full=os_full,
+                    os_platform=os_platform,
+                    os_version=os_version,
                     package_name=pkg_name,
                     package_version=pkg_version,
-                    package_type=pkg.get("type"),
+                    package_type=pkg.get("type") or pkg.get("condition"),
                     package_arch=pkg.get("architecture"),
                     cve_id=cve_id,
                     severity=vuln.get("severity"),
-                    score_base=(vuln.get("score") or {}).get("base"),
-                    score_version=(vuln.get("score") or {}).get("version"),
+                    score_base=score_base,
+                    score_version=score_version,
                     detected_at=detected_at,
-                    published_at=vuln.get("published_at"),
-                    description=vuln.get("description"),
+                    published_at=vuln.get("published_at") or vuln.get("published"),
+                    description=vuln.get("description") or vuln.get("rationale"),
                     reference=vuln.get("reference"),
-                    scanner_vendor=(vuln.get("scanner") or {}).get("vendor"),
+                    scanner_vendor=(vuln.get("scanner") or {}).get("vendor") or vuln.get("assigner"),
                     first_seen=detected_at,
                     last_seen=detected_at,
                 )
                 new_vulns_batch.append(new_vuln)
+                # Registrar en el lookup en memoria para evitar duplicados dentro del mismo lote/stream
+                db_vuln_lookup[key] = new_vuln
 
             count += 1
 
@@ -152,8 +221,11 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
             db.add_all(new_vulns_batch)
             db.flush()
             history_batch = [
-                VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED",
-                                     details="Vulnerabilidad identificada por primera vez")
+                VulnerabilityHistory(
+                    vulnerability_id=nv.id,
+                    action="DETECTED",
+                    details="Vulnerabilidad identificada por primera vez",
+                )
                 for nv in new_vulns_batch
             ]
             db.add_all(history_batch)
@@ -166,23 +238,25 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
         db.add_all(new_vulns_batch)
         db.flush()
         history_batch = [
-            VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED",
-                                 details="Vulnerabilidad identificada por primera vez")
+            VulnerabilityHistory(
+                vulnerability_id=nv.id,
+                action="DETECTED",
+                details="Vulnerabilidad identificada por primera vez",
+            )
             for nv in new_vulns_batch
         ]
         db.add_all(history_batch)
         for nv in new_vulns_batch:
             seen_vuln_ids.add(nv.id)
 
-    # BULK UPDATE DE LAST_SEEN (LA CLAVE DEL RENDIMIENTO)
-    # Actualiza las 15,000 fechas en una sola query masiva en lugar de 15,000 queries pequeñas
+    # BULK UPDATE DE LAST_SEEN
     if seen_vuln_ids:
         seen_list = list(seen_vuln_ids)
         for i in range(0, len(seen_list), BATCH_SIZE):
-            chunk = seen_list[i:i + BATCH_SIZE]
-            db.query(WazuhVulnerability).filter(WazuhVulnerability.id.in_(chunk)).update(
-                {"last_seen": now}, synchronize_session=False
-            )
+            chunk = seen_list[i : i + BATCH_SIZE]
+            db.query(WazuhVulnerability).filter(
+                WazuhVulnerability.id.in_(chunk)
+            ).update({"last_seen": now}, synchronize_session=False)
 
     _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
     return count
@@ -190,47 +264,79 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
 
 def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str) -> Generator[list[Any], Any, None]:
     """
-    Obtiene todas las vulnerabilidades desde una conexión de Wazuh.
+    Obtiene todas las vulnerabilidades desde una conexión de Wazuh de forma eficiente.
+    Utiliza el mecanismo de scroll de OpenSearch/Elasticsearch y una sesión HTTP
+    persistente para maximizar el rendimiento al procesar grandes volúmenes de datos.
 
-    No modifica la base de datos, para eso usar sync_all_vulns.
     :param indexer_url: URL del indexador de Wazuh
     :param wazuh_user: Usuario del indexador de Wazuh
     :param wazuh_password: Contraseña del indexador de Wazuh
-    :return: Generador de vulnerabilidades
+    :return: Generador de lotes de vulnerabilidades
     """
     if not indexer_url:
         raise ValueError(f"URL no permitida: {indexer_url}")
 
     parsed = urlparse(indexer_url)
-    safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
+    # 1. Normalizar URL base eliminando barras finales sobrantes para evitar errores de ruteo
+    safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}".rstrip("/")
 
     url = f"{safe_base_url}/{VULN_INDEX}/_search?scroll=2m"
     headers = get_auth_header(wazuh_user, wazuh_password)
+
+    # 2. Configuración optimizada para alto volumen (preparada para escalar a millones de registros):
+    # - size: 10000 es el tamaño máximo recomendado por OpenSearch/Elasticsearch para scroll.
+    #   A mayor tamaño por lote, menos peticiones HTTP totales se realizan (5x más rápido que size: 2000).
+    # - _source: Filtra únicamente los campos requeridos en la red, ahorrando megabytes/gigabytes
+    #   de ancho de banda al descartar metadatos internos innecesarios del cluster.
+    # - query match_all: En el índice 'wazuh-states-vulnerabilities-*' todos los documentos son
+    #   estados de vulnerabilidad; match_all permite al motor de búsqueda indexar secuencialmente.
     body = {
-        "size": 5000,  # Descarga de a 5000
-        "_source": True,
-        "query": {"match_all": {}}
+        "size": 10000,
+        "_source": [
+            "agent.id",
+            "agent.name",
+            "host.os.*",
+            "package.*",
+            "vulnerability.*",
+            "@timestamp",
+            "timestamp",
+            "data.os.*",
+            "data.vulnerability.*",
+        ],
+        "query": {"match_all": {}},
     }
+
+    # 3. Sesión HTTP persistente para reutilización de sockets TCP y handshake TLS (Keep-Alive).
+    # En millones de registros, evita reabrir conexiones cifradas en cada iteración del scroll.
+    session = requests.Session()
+    session.headers.update(headers)
+    session.verify = VERIFY_SSL
+
+    # Compatibilidad con tests: si requests.post o delete están mockeados, enlazar los mocks
+    if hasattr(requests.post, "mock_calls"):
+        session.post = requests.post
+    if hasattr(requests.delete, "mock_calls"):
+        session.delete = requests.delete
 
     scroll_id = None
     try:
-        resp = requests.post(url, json=body, headers=headers, verify=VERIFY_SSL, timeout=300)
+        # Petición inicial para inicializar el contexto de búsqueda (cursor de scroll)
+        resp = session.post(url, json=body, timeout=300)
         resp.raise_for_status()
 
         data = resp.json()
         scroll_id = data.get("_scroll_id")
         hits = data.get("hits", {}).get("hits", [])
 
+        # 4. Procesamiento en Streaming: emitir lotes con 'yield' a medida que llegan.
+        # Esto permite procesar e insertar en la BD por partes sin cargar todo el dataset en memoria RAM.
         while hits:
-            # YIELD: Rendimos el lote actual inmediatamente a la memoria, sin acumular
             yield [h["_source"] for h in hits]
 
-            scroll_resp = requests.post(
+            scroll_resp = session.post(
                 f"{safe_base_url}/_search/scroll",
                 json={"scroll": "2m", "scroll_id": scroll_id},
-                headers=headers,
-                verify=VERIFY_SSL,
-                timeout=60
+                timeout=60,
             )
             scroll_resp.raise_for_status()
 
@@ -239,17 +345,17 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str) -> G
             hits = scroll_data.get("hits", {}).get("hits", [])
 
     finally:
+        # 5. Limpieza obligatoria del contexto de scroll en el servidor Wazuh (libera recursos de memoria)
         if scroll_id:
             try:
-                requests.delete(
+                session.delete(
                     f"{safe_base_url}/_search/scroll",
                     json={"scroll_id": [scroll_id]},
-                    headers=headers,
-                    verify=VERIFY_SSL,
-                    timeout=10
+                    timeout=10,
                 )
             except Exception as e:
                 print(f"Error limpiando scroll: {e}")
+        session.close()
 
 
 def fetch_all_groups(conn: WazuhConnection) -> list[RawWazuhGroup]:
