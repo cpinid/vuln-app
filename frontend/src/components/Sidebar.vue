@@ -41,6 +41,7 @@
       </a>
       
       <a 
+        v-if="isAdmin"
         href="#" 
         @click.prevent="handleNavClick('/config-user')" 
         class="nav-item" 
@@ -92,9 +93,12 @@
 <script setup>
 import { useRouter, useRoute } from 'vue-router'
 import Swal from 'sweetalert2'
+import { onMounted, ref } from 'vue'
 
 const router = useRouter()
 const route = useRoute()
+
+const isAdmin = ref(false)
 
 const handleNavClick = (path) => {
   const mustChange = localStorage.getItem('must_change_password') === 'true'
@@ -119,6 +123,10 @@ const logout = () => {
   localStorage.removeItem('username')
   router.push('/login')
 }
+
+onMounted(() => {
+  isAdmin.value = localStorage.getItem('role') == 'admin'
+})
 </script>
 
 <style scoped>

@@ -49,6 +49,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import authService from '../../application/services/authService'
 import userService from '../../application/services/userService'
+import * as jose from 'jose'
 
 const router = useRouter()
 const username = ref('')
@@ -68,10 +69,12 @@ const handleLogin = async () => {
     
     // Login req is form URL encoded for OAuth2
     const res = await authService.login(formData)
-    
+    const claims = jose.decodeJwt(res.data.access_token)
+
     // Save token
     localStorage.setItem('token', res.data.access_token)
     localStorage.setItem('username', username.value)
+    localStorage.setItem('role', claims.role)
 
     const userMeRes = await userService.getUserMe()
     const user = userMeRes.data
