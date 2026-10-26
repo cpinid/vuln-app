@@ -176,13 +176,10 @@ const handleAddUser = async () => {
   }
   
   try {
-    // Si role es 'user', omitir la propiedad para coincidir con la aserción de createUser
     const payload = {
       username: newUser.value.username.trim(),
-      password: newUser.value.password.trim()
-    }
-    if (newUser.value.role && newUser.value.role !== 'user') {
-      payload.role = newUser.value.role
+      password: newUser.value.password.trim(),
+      role: newUser.value.role
     }
 
     await userService.createUser(payload)
