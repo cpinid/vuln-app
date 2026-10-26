@@ -29,8 +29,11 @@ def _create_connection(db, name="test-conn", is_active=True):
     conn = WazuhConnection(
         name=name,
         indexer_url="https://wazuh.local:9200",
-        wazuh_user="admin",
-        wazuh_password=encrypt("secret"),
+        indexer_user="admin",
+        indexer_password=encrypt("secret"),
+        server_url="https://wazuh.local:55000",
+        server_user="admin",
+        server_password=encrypt("secret"),
         is_active=is_active,
     )
     db.add(conn)
@@ -113,8 +116,14 @@ def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
     test_user = User(username="admin", password_hash=hash_password("admin"), is_active=True)
     db_session.add(test_user)
     conn = WazuhConnection(
-        name="test", indexer_url="https://wazuh.local:9200",
-        wazuh_user="admin", wazuh_password=encrypt("secret"), is_active=True,
+        name="test",
+        indexer_url="https://wazuh.local:9200",
+        indexer_user="admin",
+        indexer_password=encrypt("secret"),
+        server_url="https://wazuh.local:55000",
+        server_user="admin",
+        server_password=encrypt("secret"),
+        is_active=True,
     )
     db_session.add(conn)
     db_session.commit()
@@ -277,17 +286,19 @@ def test_create_connection(mock_test, client, db_session, monkeypatch):
     monkeypatch.setattr("app.routers.connectionsRouter.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
     payload = {"name": "prod", "indexer_url": "https://wazuh.local:9200",
-               "wazuh_user": "admin", "wazuh_password": "secret"}
+               "indexer_user": "admin", "indexer_password": "secret", "server_url": "https://wazuh.local:55000",
+               "server_user": "admin", "server_password": "secret"}
     res = client.post("/wazuh-connections", json=payload, headers=_get_headers(client))
     assert res.status_code == 201
-    mock_test.assert_called_once_with(payload["indexer_url"], payload["wazuh_user"], payload["wazuh_password"])
+    mock_test.assert_called_once_with(payload["indexer_url"], payload["indexer_user"], payload["indexer_password"])
 
 
 def test_create_connection_duplicate_name(client, db_session, monkeypatch):
     monkeypatch.setattr("app.routers.connectionsRouter.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
     headers = _get_headers(client)
-    payload = {"name": "dup", "indexer_url": "https://wazuh.local:9200", "wazuh_user": "u", "wazuh_password": "p"}
+    payload = {"name": "dup", "indexer_url": "https://wazuh.local:9200", "indexer_user": "u", "indexer_password": "p",
+               "server_url": "https://wazuh.local:55000", "server_user": "u", "server_password": "p"}
     client.post("/wazuh-connections", json=payload, headers=headers)
     assert client.post("/wazuh-connections", json=payload, headers=headers).status_code == 400
 
@@ -296,7 +307,8 @@ def test_create_connection_duplicate_name(client, db_session, monkeypatch):
 def test_create_connection_fails_when_unreachable(mock_test, client, db_session, monkeypatch):
     monkeypatch.setattr("app.routers.connectionsRouter.DOMAINS_ALLOWLIST", ["localhost", "wazuh.local"])
     _create_user(db_session)
-    payload = {"name": "bad", "indexer_url": "https://wazuh.local:9200", "wazuh_user": "u", "wazuh_password": "p"}
+    payload = {"name": "bad", "indexer_url": "https://wazuh.local:9200", "indexer_user": "u", "indexer_password": "p",
+               "server_url": "https://wazuh.local:55000", "server_user": "u", "server_password": "p"}
     res = client.post("/wazuh-connections", json=payload, headers=_get_headers(client))
     assert res.status_code == 400
     assert "No se pudo autenticar con el servidor Wazuh" in res.json()["detail"]
@@ -309,7 +321,8 @@ def test_update_connection(client, db_session, monkeypatch):
     conn = _create_connection(db_session)
     res = client.put(f"/wazuh-connections/{conn.id}",
                      json={"name": "updated", "indexer_url": "https://wazuh.local:9200",
-                           "wazuh_user": "newuser", "wazuh_password": "newpass"},
+                           "indexer_user": "newuser", "indexer_password": "newpass",
+                           "server_url": "https://wazuh.local:55000", "server_user": "newuser", "server_password": "newpass"},
                      headers=_get_headers(client))
     assert res.status_code == 200
 
@@ -317,7 +330,8 @@ def test_update_connection(client, db_session, monkeypatch):
 def test_update_nonexistent_connection(client, db_session):
     _create_user(db_session)
     res = client.put("/wazuh-connections/9999",
-                     json={"name": "x", "indexer_url": "https://wazuh.local:9200", "wazuh_user": "x", "wazuh_password": "x"},
+                     json={"name": "x", "indexer_url": "https://wazuh.local:9200", "indexer_user": "x", "indexer_password": "x",
+                           "server_url": "https://wazuh.local:55000", "server_user": "x", "server_password": "x"},
                      headers=_get_headers(client))
     assert res.status_code == 404
 
