@@ -49,7 +49,6 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import authService from '../../application/services/authService'
 import userService from '../../application/services/userService'
-import * as jose from 'jose'
 
 const router = useRouter()
 const username = ref('')
@@ -57,6 +56,19 @@ const password = ref('')
 const showPassword = ref(false)
 const error = ref('')
 const loading = ref(false)
+
+// Decodifica el payload de un JWT sin dependencias externas (equivalente a jose.decodeJwt).
+// Solo se usa para leer claims (sub, role, exp), no para verificar la firma.
+const decodeJwtPayload = (token) => {
+  try {
+    const part = token.split('.')[1]
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    return JSON.parse(atob(padded))
+  } catch (e) {
+    return {}
+  }
+}
 
 const handleLogin = async () => {
   error.value = ''
@@ -69,7 +81,7 @@ const handleLogin = async () => {
     
     // Login req is form URL encoded for OAuth2
     const res = await authService.login(formData)
-    const claims = jose.decodeJwt(res.data.access_token)
+    const claims = decodeJwtPayload(res.data.access_token)
 
     // Save token
     localStorage.setItem('token', res.data.access_token)

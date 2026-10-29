@@ -152,7 +152,7 @@ def list_vulns(
     if connection_id:
         query = query.filter(WazuhVulnerability.connection_id == connection_id)
     if severity:
-        query = query.filter(WazuhVulnerability.severity == severity)
+        query = query.filter(WazuhVulnerability.severity.ilike(severity))
     if status:
         query = query.filter(WazuhVulnerability.status == status)
     if cve_id:
@@ -172,6 +172,13 @@ def list_vulns(
     # precarga con selectinload (1 query extra) en vez de N+1 lazy loads.
     if include_history:
         query = query.options(selectinload(WazuhVulnerability.history))
+
+    # Orden estable: sin ORDER BY la paginación por offset es impredecible
+    # (filas que se repiten o desaparecen entre páginas).
+    query = query.order_by(
+        WazuhVulnerability.last_seen.desc(),
+        WazuhVulnerability.id.desc(),
+    )
 
     # Aplicar paginación a nivel de base de datos
     results = query.offset(skip).limit(limit).all()

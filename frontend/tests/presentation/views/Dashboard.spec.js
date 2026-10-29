@@ -345,7 +345,7 @@ describe('Dashboard.vue', () => {
             score_base: (i % 10) + 1
         }))
 
-        vulnService.getVulns.mockResolvedValueOnce({ data: manyVulns })
+        vulnService.getVulns.mockResolvedValue({ data: manyVulns.slice(0,2), headers: { 'x-total-count': '500' } })
         wazuhService.getConnections.mockResolvedValueOnce({ data: [] })
 
         const wrapper = mount(Dashboard)
@@ -403,6 +403,8 @@ describe('Dashboard.vue', () => {
         wrapper.vm.prevPage()
         await wrapper.vm.$nextTick()
         expect(wrapper.vm.currentPage).toBe(9)
+
+        vulnService.getVulns.mockReset()
     })
 
     it('shows all pages when total pages are 7 or fewer', async () => {

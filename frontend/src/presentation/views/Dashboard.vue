@@ -553,49 +553,37 @@ const visiblePages = computed(() => {
   return [1, 'left-ellipsis', current - 2, current - 1, current, current + 1, current + 2, 'right-ellipsis', total]
 })
 
-const paginatedVulns = computed(() => {
-  const start = (currentPage.value - 1) * itemsPerPage
-  return sortedVulns.value.slice(start, start + itemsPerPage)
-})
+// El backend ya devuelve SOLO la página pedida (skip/limit), así que no hay
+// que volver a cortar el arreglo (eso dejaba las páginas 2+ vacías).
+const paginatedVulns = computed(() => sortedVulns.value)
 
 const goToPage = (page) => {
   currentPage.value = page
-  // Solo llamar a la API si hay conexiones o si no estamos en un mock puro
-  if (selectedConnection.value || filters.connection_id) {
-    fetchVulns()
-  }
+  fetchVulns()
 }
 
 const nextPage = () => {
   if (currentPage.value < totalPages.value) {
     currentPage.value++
-    if (selectedConnection.value || filters.connection_id) {
-      fetchVulns()
-    }
+    fetchVulns()
   }
 }
 
 const prevPage = () => {
   if (currentPage.value > 1) {
     currentPage.value--
-    if (selectedConnection.value || filters.connection_id) {
-      fetchVulns()
-    }
+    fetchVulns()
   }
 }
 
 const jumpBackward = () => {
   currentPage.value = Math.max(1, currentPage.value - pageJump)
-  if (selectedConnection.value || filters.connection_id) {
-    fetchVulns()
-  }
+  fetchVulns()
 }
 
 const jumpForward = () => {
   currentPage.value = Math.min(totalPages.value, currentPage.value + pageJump)
-  if (selectedConnection.value || filters.connection_id) {
-    fetchVulns()
-  }
+  fetchVulns()
 }
 
 const applyFilters = () => {
