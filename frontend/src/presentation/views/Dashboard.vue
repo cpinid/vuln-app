@@ -63,7 +63,7 @@
           <label>Severidad</label>
           <select v-model="filters.severity" class="filter-input">
             <option value="">Todas</option>
-            <option v-for="sev in severityOptions" :key="sev" :value="sev">{{ sev }}</option>
+            <option v-for="sev in severities.ALL" :key="sev.id" :value="sev.id">{{ sev.name}}</option>
           </select>
         </div>
 
@@ -138,7 +138,8 @@
               <td>{{ vuln.connection_name || '-' }}</td>
               <td>
                 <span :class="getSeverityClass(vuln.severity)">
-                  {{ (vuln.severity || 'UNKNOWN').toUpperCase() }}
+                  <!-- {{ (vuln.severity || 'Desconocida').toUpperCase() }} -->
+                  {{ severities[vuln.severity.toUpperCase()].name }}
                 </span>
               </td>
               <td class="font-medium score-cell">
@@ -213,6 +214,7 @@
 import clickOutside from '../directives/clickOutside'
 import DashboardTimelineMock from './components/DashboardTimelineMock.vue'
 import useDashboardState from '../composables/useDashboardState'
+import severities from '../../api/severities.js';
 
 const vClickOutside = clickOutside
 const currentTimelineYear = new Date().getFullYear()
@@ -225,7 +227,6 @@ const {
   showFilters,
   filters,
   connections,
-  severityOptions,
   totalVulns,
   loading,
   currentPage,
@@ -239,6 +240,7 @@ const {
   formatDate,
   closeAllDropdowns,
   applyFilters,
+  clearFilters,
   jumpBackward,
   prevPage,
   goToPage,

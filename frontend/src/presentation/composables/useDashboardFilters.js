@@ -223,24 +223,6 @@ export default function useDashboardFilters(vulns) {
   const vulnOptions = ref([])
   const packageOptions = ref([])
 
-  const severityRank = {
-    CRITICAL: 4,
-    HIGH: 3,
-    MEDIUM: 2,
-    LOW: 1
-  }
-
-  const severityOptions = computed(() => {
-    const severities = new Set()
-    vulns.value.forEach(v => {
-      if (v.severity) severities.add(v.severity.toUpperCase())
-    })
-    if (severities.size === 0) {
-      return ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
-    }
-    return Array.from(severities).sort((a, b) => (severityRank[b] || 0) - (severityRank[a] || 0))
-  })
-
   const updateFilterOptions = () => {
     const agents = new Set()
     const cves = new Set()
@@ -305,7 +287,6 @@ export default function useDashboardFilters(vulns) {
     agentOptions,
     vulnOptions,
     packageOptions,
-    severityOptions,
     updateFilterOptions,
     isNew,
   }

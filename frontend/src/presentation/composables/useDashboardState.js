@@ -57,7 +57,6 @@ export default function useDashboardState() {
     agentOptions,
     vulnOptions,
     packageOptions,
-    severityOptions,
     updateFilterOptions,
     isNew,
   } = useDashboardFilters(vulns)
@@ -258,7 +257,6 @@ export default function useDashboardState() {
     connections,
     filters,
     dropdowns,
-    severityOptions,
     agentOptions,
     vulnOptions,
     packageOptions,
