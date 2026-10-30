@@ -63,7 +63,7 @@
           <label>Severidad</label>
           <select v-model="filters.severity" class="filter-input">
             <option value="">Todas</option>
-            <option v-for="sev in severities.ALL" :key="sev.id" :value="sev.id">{{ sev.name}}</option>
+            <option v-for="sev in severities.all" :key="sev.id" :value="sev.id">{{ sev.name}}</option>
           </select>
         </div>
 
@@ -124,7 +124,7 @@
           <thead>
             <tr>
               <th @click="sortBy('connection_name')" style="width: 10%;">Conexión Wazuh</th>
-              <th @click="sortBy('severity')" style="width: 12%;">Severidad</th>
+              <th @click="sortBy('severity')" style="width: 20%;">Severidad</th>
               <th @click="sortBy('score_base')" style="width: 8%;">Score CVSS</th>
               <th @click="sortBy('cve_id')" class="col-cve">CVE ID</th>
               <th @click="sortBy('agent_name')" class="col-agent">Agente</th>
@@ -138,8 +138,7 @@
               <td>{{ vuln.connection_name || '-' }}</td>
               <td>
                 <span :class="getSeverityClass(vuln.severity)">
-                  <!-- {{ (vuln.severity || 'Desconocida').toUpperCase() }} -->
-                  {{ severities[vuln.severity.toUpperCase()].name }}
+                  {{ severities.get(vuln.severity).name }}
                 </span>
               </td>
               <td class="font-medium score-cell">
