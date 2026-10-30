@@ -90,7 +90,7 @@ describe('useTimelineData', () => {
       vulnService.getVulns.mockRejectedValueOnce(new Error('API Error'))
 
       await expect(timeline.build()).rejects.toThrow('API Error')
-      expect(timeline.errorMessage.value).toContain('generar la linea de tiempo')
+      expect(timeline.errorMessage.value).toContain('generar la línea de tiempo')
     })
 
     it('filters by selected agents', async () => {

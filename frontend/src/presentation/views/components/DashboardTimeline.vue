@@ -1,0 +1,390 @@
+<template>
+  <section class="timeline-integration">
+    <div class="timeline-section-heading">
+      <div>
+        <h2 class="section-title">Línea del tiempo</h2>
+        <p class="section-subtitle">Historial real de detecciones, reactivaciones y resoluciones.</p>
+      </div>
+    </div>
+
+    <TimelineFilters
+      :connections="connections"
+      :agent-options="agentOptions"
+      :vuln-options="vulnOptions"
+      :selected-connection="selectedConnection"
+      :selected-agents="selectedAgents"
+      :selected-vulns="selectedVulns"
+      :period="period"
+      :periods="periods"
+      :custom-date="customDate"
+      :loading="loading"
+      @update:selected-connection="selectedConnection = $event"
+      @update:selected-agents="selectedAgents = $event"
+      @update:selected-vulns="selectedVulns = $event"
+      @update:custom-date="customDate = $event"
+      @connection-change="onConnectionChange"
+      @set-period="setPeriod"
+      @build="buildTimeline"
+    />
+
+    <div v-if="errorMessage" class="status-banner status-error">{{ errorMessage }}</div>
+    <div v-if="warningMessage" class="status-banner status-warning">{{ warningMessage }}</div>
+
+    <div v-if="!hasBuilt" class="card timeline-empty-card">
+      <p v-if="loading">Analizando historial de vulnerabilidades...</p>
+      <template v-else>
+        <h3>Sin datos para mostrar</h3>
+        <p>Selecciona una conexión y presiona «Generar Vista».</p>
+      </template>
+    </div>
+
+    <div v-else-if="timelineSlots.length === 0 && timelineRows.length === 0" class="card timeline-empty-card">
+      <h3>No hay actividad histórica en el período seleccionado</h3>
+      <p>Prueba con «Todo» o selecciona otro año.</p>
+    </div>
+
+    <template v-else>
+      <TimelineKpiStrip
+        :has-built="hasBuilt"
+        :painted-count="paintedCount"
+        :latest-snap="latestSnap"
+      />
+      <TimelineGanttView
+        :all-slots="timelineSlots"
+        :visible-slots="visibleSlots"
+        :items="timelineRows"
+        :year="displayYear"
+        :year-label="yearLabel"
+        :active-zoom="activeZoom"
+        :can-move-left="canMoveLeft"
+        :can-move-right="canMoveRight"
+        :can-zoom-in="canZoomIn"
+        :can-zoom-out="canZoomOut"
+        @move-left="moveLeft"
+        @move-right="moveRight"
+        @zoom-in="zoomIn"
+        @zoom-out="zoomOut"
+        @open-slot="openSlot"
+        @select-cell="openCell"
+      />
+    </template>
+
+    <TimelineDetailModal
+      :show="modalOpen"
+      :event-data="selectedEvent"
+      @close="modalOpen = false"
+    />
+  </section>
+</template>
+
+<script setup>
+import { computed, ref, watch } from 'vue'
+import useTimelineData from '../timeline/useTimelineData'
+import useTimelineNavigation from '../timeline/useTimelineNavigation'
+import TimelineFilters from '../timeline/components/TimelineFilters.vue'
+import TimelineKpiStrip from '../timeline/components/TimelineKpiStrip.vue'
+import TimelineDetailModal from '../timeline/components/TimelineDetailModal.vue'
+import TimelineGanttView from '../timeline/components/TimelineCanvas.vue'
+import { fmtYear } from '../timeline/timelineFormatters'
+
+const props = defineProps({
+  connections: { type: Array, required: true }
+})
+
+const selectedConnection = ref('')
+const selectedAgents = ref([])
+const selectedVulns = ref([])
+const agentOptions = ref([])
+const vulnOptions = ref([])
+const connectionVulns = ref([])
+const period = ref(String(new Date().getFullYear()))
+const customDate = ref(new Date().toISOString().slice(0, 10))
+const modalOpen = ref(false)
+const selectedEvent = ref(null)
+
+const {
+  loading,
+  hasBuilt,
+  allSlots: timelineSlots,
+  paintedCount,
+  latestSnap,
+  errorMessage,
+  warningMessage,
+  filteredVulnsData,
+  build,
+  fetchConnectionVulns,
+  invalidateCache
+} = useTimelineData({
+  selectedConnection,
+  selectedAgents,
+  selectedVulns,
+  period,
+  customDate,
+  getConnectionName: () => props.connections.find(
+    connection => String(connection.id) === String(selectedConnection.value)
+  )?.name || ''
+})
+
+const navigation = useTimelineNavigation(() => timelineSlots.value.length)
+const {
+  activeZoom,
+  visibleCount,
+  viewStartIndex,
+  canMoveLeft,
+  canMoveRight,
+  canZoomIn,
+  canZoomOut,
+  moveLeft,
+  moveRight,
+  zoomIn,
+  zoomOut,
+  setZoomLevel,
+  normalizeViewIndex
+} = navigation
+
+const availableYears = computed(() => {
+  const years = new Set([new Date().getFullYear()])
+  connectionVulns.value.forEach(vuln => {
+    const firstSeen = new Date(vuln.first_seen).getFullYear()
+    if (!Number.isNaN(firstSeen)) years.add(firstSeen)
+    ;(vuln.history || []).forEach(item => {
+      const year = new Date(item.timestamp).getFullYear()
+      if (!Number.isNaN(year)) years.add(year)
+    })
+  })
+  return Array.from(years).sort((a, b) => b - a)
+})
+
+const periods = computed(() => [
+  ...availableYears.value.map(year => ({ l: String(year), v: String(year) })),
+  { l: 'Todo', v: 'all' }
+])
+
+const displayYear = computed(() => {
+  if (/^\d{4}$/.test(String(period.value))) return Number(period.value)
+  return availableYears.value[0] || new Date().getFullYear()
+})
+
+const visibleSlots = computed(() => timelineSlots.value.slice(
+  viewStartIndex.value,
+  viewStartIndex.value + visibleCount.value
+))
+
+watch(timelineSlots, normalizeViewIndex)
+
+const timelineRows = computed(() => {
+  const year = displayYear.value
+  const yearStart = new Date(year, 0, 1).getTime()
+  const yearEnd = year === new Date().getFullYear()
+    ? Date.now()
+    : new Date(year, 11, 31, 23, 59, 59, 999).getTime()
+  const months = Array.from({ length: 12 }, (_, index) => ({
+    start: new Date(year, index, 1).getTime(),
+    end: new Date(year, index + 1, 0, 23, 59, 59, 999).getTime()
+  }))
+
+  return filteredVulnsData.value.flatMap(vuln => {
+    const events = []
+    const firstSeenMs = new Date(vuln.first_seen || vuln.detected_at).getTime()
+    if (!Number.isNaN(firstSeenMs)) events.push({ ms: firstSeenMs, action: 'DETECTED' })
+
+    vuln.historySorted.forEach(item => {
+      const ms = new Date(item.timestamp).getTime()
+      if (!Number.isNaN(ms) && ['DETECTED', 'REOPENED', 'RESOLVED'].includes(item.action)) {
+        events.push({ ms, action: item.action })
+      }
+    })
+    events.sort((a, b) => a.ms - b.ms)
+
+    let active = false
+    let activeFrom = null
+    const intervals = []
+    events.forEach(event => {
+      if (['DETECTED', 'REOPENED'].includes(event.action) && !active) {
+        active = true
+        activeFrom = event.ms
+      } else if (event.action === 'RESOLVED' && active) {
+        intervals.push({ start: activeFrom, end: event.ms })
+        active = false
+        activeFrom = null
+      }
+    })
+    if (active && vuln.status === 'RESOLVED' && !events.some(event => event.action === 'RESOLVED')) {
+      const lastSeenMs = new Date(vuln.last_seen).getTime()
+      if (!Number.isNaN(lastSeenMs) && lastSeenMs >= activeFrom) {
+        intervals.push({ start: activeFrom, end: lastSeenMs })
+      }
+      active = false
+    }
+    if (active) intervals.push({ start: activeFrom, end: yearEnd })
+
+    const activeMonths = months.map((month, index) => ({
+      index,
+      active: intervals.some(interval => interval.start <= month.end && interval.end >= month.start)
+    })).filter(month => month.active).map(month => month.index)
+
+    if (!activeMonths.length || yearStart > yearEnd) return []
+
+    const spans = []
+    activeMonths.forEach(month => {
+      const previous = spans[spans.length - 1]
+      if (previous && previous.endMonth === month - 1) {
+        previous.endMonth = month
+      } else {
+        spans.push({ startMonth: month, endMonth: month, details: [] })
+      }
+    })
+
+    spans.forEach(span => {
+      const spanStart = months[span.startMonth].start
+      const spanEnd = months[span.endMonth].end
+      const relevantEvents = events.filter(event => event.ms >= spanStart && event.ms <= spanEnd)
+      const resolved = relevantEvents.filter(event => event.action === 'RESOLVED').at(-1)
+      const activeAgain = relevantEvents.filter(event => ['DETECTED', 'REOPENED'].includes(event.action)).at(-1)
+      const lastTransition = [resolved, activeAgain].filter(Boolean).sort((a, b) => a.ms - b.ms).at(-1)
+
+      span.details = [{
+        ...vuln,
+        status: resolved && (!activeAgain || resolved.ms > activeAgain.ms) ? 'RESOLVED' : 'ACTIVE',
+        resolved_at: resolved?.ms ? new Date(resolved.ms).toISOString() : null,
+        timeline_event_at: lastTransition ? new Date(lastTransition.ms).toISOString() : null,
+        timeline_event_label: lastTransition?.action || null
+      }]
+    })
+
+    return [{
+      key: vuln.id ?? `${vuln.connection_id}:${vuln.agent_id}:${vuln.package_name}:${vuln.package_version}:${vuln.cve_id}`,
+      cve: vuln.cve_id || 'CVE desconocida',
+      severity: vuln.severity || 'UNKNOWN',
+      os: vuln.os_full || [vuln.os_platform, vuln.os_version].filter(Boolean).join(' ') || vuln.package_name || vuln.agent_name || 'N/A',
+      activeSpans: spans
+    }]
+  }).sort((a, b) => a.cve.localeCompare(b.cve) || String(a.key).localeCompare(String(b.key)))
+})
+
+const yearLabel = computed(() => {
+  if (!timelineSlots.value.length) return String(displayYear.value)
+  const years = timelineSlots.value.map(slot => fmtYear(slot.startMs))
+  return `${years[0]}${years[0] === years[years.length - 1] ? '' : ` - ${years[years.length - 1]}`}`
+})
+
+const onConnectionChange = async () => {
+  selectedAgents.value = []
+  selectedVulns.value = []
+  agentOptions.value = []
+  vulnOptions.value = []
+  connectionVulns.value = []
+  errorMessage.value = ''
+  warningMessage.value = ''
+  invalidateCache()
+  if (!selectedConnection.value) return
+
+  try {
+    const data = await fetchConnectionVulns()
+    connectionVulns.value = data
+    agentOptions.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
+    vulnOptions.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
+    if (!availableYears.value.includes(Number(period.value)) && availableYears.value.length) {
+      period.value = String(availableYears.value[0])
+    }
+  } catch (error) {
+    errorMessage.value = 'No se pudieron cargar los datos históricos de la conexión.'
+  }
+}
+
+const setPeriod = value => {
+  period.value = value
+}
+
+const buildTimeline = async () => {
+  try {
+    const result = await build()
+    setZoomLevel(result.initialZoom)
+    normalizeViewIndex()
+  } catch (error) {
+    // useTimelineData publica el error para mostrarlo en el banner.
+  }
+}
+
+const openSlot = slot => {
+  selectedEvent.value = { cardLabel: slot.cardLabel, details: slot.details || [] }
+  modalOpen.value = true
+}
+
+const openCell = ({ item, span } = {}) => {
+  if (!item || !span) return
+  selectedEvent.value = {
+    cardLabel: `${item.cve} · ${new Date(displayYear.value, span.startMonth).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}`,
+    details: span.details || []
+  }
+  modalOpen.value = true
+}
+
+const refresh = async () => {
+  if (!selectedConnection.value) return
+  const shouldRebuild = hasBuilt.value
+  invalidateCache()
+  await onConnectionChange()
+  if (shouldRebuild && !errorMessage.value) await buildTimeline()
+}
+
+defineExpose({ refresh })
+</script>
+
+<style scoped>
+.timeline-integration {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin: 1.5rem 0;
+}
+
+.timeline-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.section-title {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.section-subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.timeline-empty-card {
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.status-banner {
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.status-error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: rgba(220, 38, 38, 0.3);
+}
+
+.status-warning {
+  color: var(--warning);
+  background: var(--warning-bg);
+  border-color: rgba(217, 119, 6, 0.25);
+}
+</style>

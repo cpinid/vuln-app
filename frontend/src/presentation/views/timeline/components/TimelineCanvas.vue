@@ -84,7 +84,7 @@
         </div>
 
         <div class="timeline-body">
-          <div v-for="row in items" :key="row.cve" class="timeline-row">
+          <div v-for="row in items" :key="row.key || row.cve" class="timeline-row">
             <div class="cve-col">
               <span class="cve-name">{{ row.cve }}</span>
               <div class="cve-meta-tags">
@@ -218,19 +218,20 @@ const calcSpanStyle = (span) => {
 }
 
 .timeline-axis-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.4rem;
 }
 
 .cve-col-header {
-  width: 200px;
+  min-width: 0;
   font-weight: bold;
   font-size: 0.8rem;
 }
 
 .axis-track {
-  flex-grow: 1;
+  min-width: 0;
   position: relative;
   height: 20px;
 }
@@ -239,21 +240,67 @@ const calcSpanStyle = (span) => {
   position: absolute;
   top: 0;
   font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
 }
 
 .timeline-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
   align-items: center;
-  height: 48px;
+  min-height: 58px;
+  padding: 0.45rem 0;
   border-bottom: 1px solid var(--border);
 }
 
 .cve-col {
-  width: 200px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-right: 0.7rem;
+}
+
+.cve-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.cve-meta-tags {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  overflow: hidden;
+}
+
+.tag-sev,
+.tag-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.64rem;
+}
+
+.tag-sev {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.tag-meta {
+  color: var(--text-muted);
 }
 
 .track-area {
-  flex-grow: 1;
+  min-width: 0;
+  width: 100%;
   position: relative;
   height: 24px;
   background: rgba(255, 255, 255, 0.02);
