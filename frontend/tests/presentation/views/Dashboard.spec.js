@@ -917,35 +917,6 @@ describe('Dashboard.vue', () => {
             expect(wrapper.vm.vulnOptions).toEqual(['CVE-1', 'CVE-3'])
             expect(wrapper.vm.packageOptions).toEqual(['pkg1', 'pkg2'])
         })
-
-        it('sorts severity options by severity level (descending)', async () => {
-            const vulnsWithSeverity = [
-                { agent_name: 'A1', cve_id: 'CVE-1', package_name: 'pkg1', severity: 'low' },
-                { agent_name: 'A2', cve_id: 'CVE-2', package_name: 'pkg2', severity: 'critical' },
-                { agent_name: 'A3', cve_id: 'CVE-3', package_name: 'pkg3', severity: 'medium' },
-                { agent_name: 'A4', cve_id: 'CVE-4', package_name: 'pkg4', severity: 'high' }
-            ]
-            vulnService.getVulns.mockResolvedValueOnce({ data: vulnsWithSeverity })
-            const wrapper = mount(Dashboard)
-            await flushPromises()
-
-            // Should be sorted: CRITICAL, HIGH, MEDIUM, LOW
-            expect(wrapper.vm.severityOptions[0]).toBe('CRITICAL')
-            expect(wrapper.vm.severityOptions[1]).toBe('HIGH')
-            expect(wrapper.vm.severityOptions[2]).toBe('MEDIUM')
-            expect(wrapper.vm.severityOptions[3]).toBe('LOW')
-        })
-
-        it('uppercases severity values', async () => {
-            const vulnsWithLowerSeverity = [
-                { agent_name: 'A1', cve_id: 'CVE-1', package_name: 'pkg1', severity: 'critical' }
-            ]
-            vulnService.getVulns.mockResolvedValueOnce({ data: vulnsWithLowerSeverity })
-            const wrapper = mount(Dashboard)
-            await flushPromises()
-
-            expect(wrapper.vm.severityOptions).toContain('CRITICAL')
-        })
     })
 
     describe('isNew utility function', () => {

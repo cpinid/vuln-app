@@ -117,7 +117,7 @@ const passwordRules = computed(() => {
     { text: 'Al menos una letra mayúscula', met: /[A-Z]/.test(p) },
     { text: 'Al menos una letra minúscula', met: /[a-z]/.test(p) },
     { text: 'Al menos un número', met: /\d/.test(p) },
-    { text: 'Al menos un carácter especial (!@#$%^&*...)', met: /[!@#$%^&*(),.?":{}|<>_\-]/.test(p) }
+    { text: 'Al menos un carácter especial (!@#$%^&*...)', met: /[!@#$%^&*(),.?":{}|<>_-]/.test(p) }
   ]
 })
 
@@ -181,9 +181,9 @@ const handleChangePassword = async () => {
 }
 
 .alert-warning {
-  color: #f59e0b;
-  background-color: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #000000;
+  background-color: #fff3e2;
+  border: 1px solid #ffa200;
 }
 
 .card-header {

@@ -211,7 +211,7 @@ tr:hover td {
 }
 
 .badge-medium {
-  background-color: rgba(59, 130, 246, 0.15);
+  background-color: #d2e3ff;
   color: #1d4ed8;
   border: 1px solid rgba(59, 130, 246, 0.3);
 }

@@ -61,6 +61,7 @@ router.beforeEach(async (to, from) => {
       return true
     } catch (error) {
       // Si falla getUserMe, token inválido/expirado o backend no responde
+      console.log(`Token inválido, redirigiendo: ${err}`);
       localStorage.removeItem('token')
       localStorage.removeItem('username')
       return '/login'

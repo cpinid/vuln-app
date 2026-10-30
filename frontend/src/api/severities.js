@@ -20,6 +20,7 @@ const all = {
 }
 
 function get(id) {
+  if (!id) return Severity.UNKNOWN
   if (id == '-') return Severity.UNDER_EVAL
   const sev = all[id.toUpperCase()]
   if (!sev) return Severity.UNKNOWN
