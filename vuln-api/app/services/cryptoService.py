@@ -28,4 +28,4 @@ def verify_password(plain, hashed):
     try:
         return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
     except:
-        raise InvalidPasswordError(f"La contrasenia no es correcta")
+        raise InvalidPasswordError(f"La contraseña no es correcta")

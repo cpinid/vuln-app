@@ -18,7 +18,7 @@ class RoleCantDo(Exception):
     """Lanzada cuando el rol del usuario no tiene permisos de hacer ese cambio"""
     pass
 class InvalidNewPassword(Exception):
-    """Lanzada cuando alguno de los parametros de la contrasenia no cumple con los estandares de seguridad"""
+    """Lanzada cuando alguno de los parametros de la contraseña no cumple con los estandares de seguridad"""
     pass
 class InvalidError(Exception):
     """Lanzada cuando el error que ocurrio no se sabe porque paso (MUy probable que sea la base de datos)"""

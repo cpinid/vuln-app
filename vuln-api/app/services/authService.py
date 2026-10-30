@@ -40,7 +40,7 @@ def authenticate_user(db: Session, username: str, password: str):
     if not user:
         raise UserNotFoundError(f"No existe el usuario")
     if not verify_password(password, user.password_hash):
-        raise InvalidPasswordError(f"Contrasenia invalida o incorrecta")
+        raise InvalidPasswordError(f"Contraseña invalida o incorrecta")
     return user
 
 #Obtiene el usuario actual verificando que el jwt que se envia contenga su id
@@ -75,4 +75,4 @@ def firstLogin(new_password: str, current_user: User, db: Session):
         db.refresh(current_user)
         return current_user
     except:
-        raise InvalidError(f"Ocurrio un error al actualizar la contrasenia")
+        raise InvalidError(f"Ocurrio un error al actualizar la contraseña")

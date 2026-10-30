@@ -38,18 +38,18 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
             detail=str(err)
         )
 
-#Se llega a este post solo 1 vez, para cambiar la contrasenia cuando el usuario tiene la cuenta inactiva y es su primera vez logeandose
+#Se llega a este post solo 1 vez, para cambiar la contraseña cuando el usuario tiene la cuenta inactiva y es su primera vez logeandose
 @router.post("/change-password", response_model=UserResponse)
 def change_password(request: ChangePasswordRequest, current_user: Annotated[User, Depends(get_current_user)], db: Session = Depends(get_db)):
     if(request.old_password == request.new_password):
         raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(f"No puede ser la misma contrasenia!")
+                    detail=(f"No puede ser la misma contraña!")
                 )
     if(request.new_password != request.confirm_password):
         raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(f"Las contrasenias no coinciden!")
+                    detail=(f"Las contraseñas no coinciden!")
                 )
     try:
         verify_password(request.old_password, current_user.password_hash)
