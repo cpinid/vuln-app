@@ -120,6 +120,7 @@
         </div>
 
         <table v-if="sortedVulns.length > 0" class="vuln-table">
+          <caption class="visually-hidden">Vulnerabilidades encontradas y sus datos asociados</caption>
           <thead>
             <tr>
               <th @click="sortBy('connection_name')" style="width: 10%;">Conexión Wazuh</th>

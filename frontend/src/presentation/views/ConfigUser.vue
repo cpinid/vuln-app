@@ -69,24 +69,24 @@
         
         <form @submit.prevent="handleAddUser">
           <div class="form-group">
-            <label class="form-label">Nombre de usuario</label>
+            <label class="form-label" for="new-user-username">Nombre de usuario</label>
             <div class="input-icon">
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-              <input type="text" v-model="newUser.username" class="form-input" required placeholder="Ej: analista_soc">
+              <input id="new-user-username" type="text" v-model="newUser.username" class="form-input" required placeholder="Ej: analista_soc">
             </div>
           </div>
           
           <div class="form-group">
-            <label class="form-label">Contraseña inicial</label>
+            <label class="form-label" for="new-user-password">Contraseña inicial</label>
             <div class="input-icon">
               <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <input type="password" v-model="newUser.password" class="form-input" required placeholder="••••••••">
+              <input id="new-user-password" type="password" v-model="newUser.password" class="form-input" required placeholder="••••••••">
             </div>
           </div>
 
           <div class="form-group">
-            <label class="form-label">Rol del usuario</label>
-            <select v-model="newUser.role" class="form-input" required style="padding-left: 1rem;">
+            <label class="form-label" for="new-user-role">Rol del usuario</label>
+            <select id="new-user-role" v-model="newUser.role" class="form-input" required style="padding-left: 1rem;">
               <option value="user">Usuario</option>
               <option value="admin">Administrador</option>
             </select>

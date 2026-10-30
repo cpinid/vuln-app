@@ -18,6 +18,88 @@ const initialZoomForPeriod = period => {
   return 0
 }
 
+const rangeForPeriod = (selectedPeriod, vulns, customDate, now) => {
+  if (/^\d{4}$/.test(selectedPeriod)) {
+    const year = Number(selectedPeriod)
+    return {
+      start: new Date(year, 0, 1, 0, 0, 0, 0),
+      end: new Date(year, 11, 31, 23, 59, 59, 999)
+    }
+  }
+
+  const relativeDays = { '24h': 1, '7d': 7, '30d': 30 }
+  if (relativeDays[selectedPeriod]) {
+    return {
+      start: new Date(now.getTime() - relativeDays[selectedPeriod] * DAY_MS),
+      end: now
+    }
+  }
+
+  if (selectedPeriod === 'day') {
+    return {
+      start: new Date(`${customDate}T00:00:00`),
+      end: new Date(`${customDate}T23:59:59.999`)
+    }
+  }
+
+  if (selectedPeriod === 'all') {
+    const timestamps = vulns
+      .map(vuln => new Date(vuln.first_seen).getTime())
+      .filter(ms => !Number.isNaN(ms))
+    const earliest = timestamps.length
+      ? Math.min(...timestamps)
+      : new Date(now.getFullYear(), 0, 1).getTime()
+    return { start: new Date(earliest), end: now }
+  }
+
+  return { start: new Date(0), end: now }
+}
+
+const getPageProgress = (pageLength, dataLength, expectedTotal) => {
+  if (pageLength === 0) return { done: true, truncated: false }
+  if (expectedTotal !== null) {
+    return { done: dataLength >= expectedTotal, truncated: false }
+  }
+
+  return {
+    done: true,
+    truncated: pageLength >= LIMIT
+  }
+}
+
+const fetchVulnerabilityPages = async connectionId => {
+  const data = []
+  let skip = 0
+  let expectedTotal = null
+  let truncatedWithoutTotal = false
+
+  while (true) {
+    const response = await vulnService.getVulns({
+      connectionId,
+      skip,
+      limit: LIMIT,
+      include_history: true
+    })
+    const page = Array.isArray(response.data) ? response.data : []
+    const totalHeader = response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count']
+    const parsedTotal = Number(totalHeader)
+
+    if (Number.isFinite(parsedTotal) && parsedTotal >= 0) expectedTotal = parsedTotal
+
+    data.push(...page)
+    skip += page.length
+
+    const progress = getPageProgress(page.length, data.length, expectedTotal)
+    truncatedWithoutTotal = truncatedWithoutTotal || progress.truncated
+    if (progress.done) break
+  }
+
+  return {
+    data,
+    truncated: truncatedWithoutTotal || (expectedTotal !== null && data.length < expectedTotal)
+  }
+}
+
 export default function useTimelineData({
   selectedConnection,
   selectedAgents,
@@ -54,47 +136,7 @@ export default function useTimelineData({
 
   const computeRange = vulns => {
     const now = new Date()
-    let start = new Date(0)
-    let end = now
-    const selectedPeriod = String(period.value)
-
-    // Admite períodos relativos y también un año calendario (ej. "2026").
-    if (/^\d{4}$/.test(selectedPeriod)) {
-      const year = Number(selectedPeriod)
-      start = new Date(year, 0, 1, 0, 0, 0, 0)
-      end = new Date(year, 11, 31, 23, 59, 59, 999)
-    } else {
-      if (selectedPeriod === '24h') {
-        start = new Date(now.getTime() - DAY_MS)
-      }
-
-      if (selectedPeriod === '7d') {
-        start = new Date(now.getTime() - 7 * DAY_MS)
-      }
-
-      if (selectedPeriod === '30d') {
-        start = new Date(now.getTime() - 30 * DAY_MS)
-      }
-
-      if (selectedPeriod === 'day') {
-        start = new Date(`${customDate.value}T00:00:00`)
-        end = new Date(`${customDate.value}T23:59:59.999`)
-      }
-
-      if (selectedPeriod === 'all') {
-        const timestamps = vulns
-          .map(vuln => new Date(vuln.first_seen).getTime())
-          .filter(ms => !Number.isNaN(ms))
-
-        if (timestamps.length) {
-          start = new Date(Math.min(...timestamps))
-        } else {
-          start = new Date(now.getFullYear(), 0, 1)
-        }
-      }
-    }
-
-    return { start, end }
+    return rangeForPeriod(String(period.value), vulns, customDate.value, now)
   }
 
   const summarizeChanges = (startMs, endMs) => {
@@ -376,49 +418,12 @@ export default function useTimelineData({
       return connectionData.value
     }
 
-    const data = []
-    let skip = 0
-    let expectedTotal = null
-    let truncatedWithoutTotal = false
-
-    while (true) {
-      const response = await vulnService.getVulns({
-        connectionId,
-        skip,
-        limit: LIMIT,
-        include_history: true
-      })
-
-      const page = Array.isArray(response.data) ? response.data : []
-      const totalHeader = response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count']
-      const parsedTotal = Number(totalHeader)
-
-      if (Number.isFinite(parsedTotal) && parsedTotal >= 0) {
-        expectedTotal = parsedTotal
-      }
-
-      data.push(...page)
-      skip += page.length
-
-      if (page.length === 0 || (expectedTotal !== null && data.length >= expectedTotal)) {
-        break
-      }
-
-      if (expectedTotal === null && page.length < LIMIT) {
-        break
-      }
-
-      if (expectedTotal === null && page.length >= LIMIT) {
-        truncatedWithoutTotal = true
-        break
-      }
-    }
+    const { data, truncated } = await fetchVulnerabilityPages(connectionId)
 
     connectionData.value = data
     cachedConnectionId.value = connectionId
     hasConnectionCache.value = true
-    connectionDataTruncated.value =
-      truncatedWithoutTotal || (expectedTotal !== null && data.length < expectedTotal)
+    connectionDataTruncated.value = truncated
 
     if (connectionDataTruncated.value) {
       warningMessage.value =

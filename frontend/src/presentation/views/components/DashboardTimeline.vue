@@ -147,7 +147,8 @@ const availableYears = computed(() => {
   connectionVulns.value.forEach(vuln => {
     const firstSeen = new Date(vuln.first_seen).getFullYear()
     if (!Number.isNaN(firstSeen)) years.add(firstSeen)
-    ;(vuln.history || []).forEach(item => {
+    const history = Array.isArray(vuln.history) ? vuln.history : []
+    history.forEach(item => {
       const year = new Date(item.timestamp).getFullYear()
       if (!Number.isNaN(year)) years.add(year)
     })
@@ -172,6 +173,109 @@ const visibleSlots = computed(() => timelineSlots.value.slice(
 
 watch(timelineSlots, normalizeViewIndex)
 
+const getTimelineEvents = vuln => {
+  const events = []
+  const firstSeenMs = new Date(vuln.first_seen || vuln.detected_at).getTime()
+  if (!Number.isNaN(firstSeenMs)) events.push({ ms: firstSeenMs, action: 'DETECTED' })
+
+  vuln.historySorted.forEach(item => {
+    const ms = new Date(item.timestamp).getTime()
+    const isTimelineAction = ['DETECTED', 'REOPENED', 'RESOLVED'].includes(item.action)
+    if (!Number.isNaN(ms) && isTimelineAction) events.push({ ms, action: item.action })
+  })
+
+  return events.sort((a, b) => a.ms - b.ms)
+}
+
+const getActiveIntervals = (vuln, events, yearEnd) => {
+  let activeFrom = null
+  const intervals = []
+
+  events.forEach(event => {
+    if (['DETECTED', 'REOPENED'].includes(event.action) && activeFrom === null) {
+      activeFrom = event.ms
+    } else if (event.action === 'RESOLVED' && activeFrom !== null) {
+      intervals.push({ start: activeFrom, end: event.ms })
+      activeFrom = null
+    }
+  })
+
+  const hasResolution = events.some(event => event.action === 'RESOLVED')
+  if (activeFrom !== null && vuln.status === 'RESOLVED' && !hasResolution) {
+    const lastSeenMs = new Date(vuln.last_seen).getTime()
+    if (!Number.isNaN(lastSeenMs) && lastSeenMs >= activeFrom) {
+      intervals.push({ start: activeFrom, end: lastSeenMs })
+    }
+    activeFrom = null
+  }
+
+  if (activeFrom !== null) intervals.push({ start: activeFrom, end: yearEnd })
+  return intervals
+}
+
+const getActiveMonthIndices = (months, intervals) => months
+  .map((month, index) => ({
+    index,
+    active: intervals.some(interval => interval.start <= month.end && interval.end >= month.start)
+  }))
+  .filter(month => month.active)
+  .map(month => month.index)
+
+const groupConsecutiveMonths = activeMonths => {
+  const spans = []
+  activeMonths.forEach(month => {
+    const previous = spans[spans.length - 1]
+    if (previous && previous.endMonth === month - 1) {
+      previous.endMonth = month
+    } else {
+      spans.push({ startMonth: month, endMonth: month, details: [] })
+    }
+  })
+  return spans
+}
+
+const attachSpanDetails = (spans, months, events, vuln) => {
+  spans.forEach(span => {
+    const spanStart = months[span.startMonth].start
+    const spanEnd = months[span.endMonth].end
+    const relevantEvents = events.filter(event => event.ms >= spanStart && event.ms <= spanEnd)
+    const resolved = relevantEvents.filter(event => event.action === 'RESOLVED').at(-1)
+    const activeAgain = relevantEvents
+      .filter(event => ['DETECTED', 'REOPENED'].includes(event.action))
+      .at(-1)
+    const lastTransition = [resolved, activeAgain]
+      .filter(Boolean)
+      .sort((a, b) => a.ms - b.ms)
+      .at(-1)
+
+    span.details = [{
+      ...vuln,
+      status: resolved && (!activeAgain || resolved.ms > activeAgain.ms) ? 'RESOLVED' : 'ACTIVE',
+      resolved_at: resolved?.ms ? new Date(resolved.ms).toISOString() : null,
+      timeline_event_at: lastTransition ? new Date(lastTransition.ms).toISOString() : null,
+      timeline_event_label: lastTransition?.action || null
+    }]
+  })
+}
+
+const createTimelineRow = (vuln, months, yearStart, yearEnd) => {
+  const events = getTimelineEvents(vuln)
+  const intervals = getActiveIntervals(vuln, events, yearEnd)
+  const activeMonths = getActiveMonthIndices(months, intervals)
+  if (!activeMonths.length || yearStart > yearEnd) return null
+
+  const spans = groupConsecutiveMonths(activeMonths)
+  attachSpanDetails(spans, months, events, vuln)
+
+  return {
+    key: vuln.id ?? `${vuln.connection_id}:${vuln.agent_id}:${vuln.package_name}:${vuln.package_version}:${vuln.cve_id}`,
+    cve: vuln.cve_id || 'CVE desconocida',
+    severity: vuln.severity || 'UNKNOWN',
+    os: vuln.os_full || [vuln.os_platform, vuln.os_version].filter(Boolean).join(' ') || vuln.package_name || vuln.agent_name || 'N/A',
+    activeSpans: spans
+  }
+}
+
 const timelineRows = computed(() => {
   const year = displayYear.value
   const yearStart = new Date(year, 0, 1).getTime()
@@ -183,89 +287,17 @@ const timelineRows = computed(() => {
     end: new Date(year, index + 1, 0, 23, 59, 59, 999).getTime()
   }))
 
-  return filteredVulnsData.value.flatMap(vuln => {
-    const events = []
-    const firstSeenMs = new Date(vuln.first_seen || vuln.detected_at).getTime()
-    if (!Number.isNaN(firstSeenMs)) events.push({ ms: firstSeenMs, action: 'DETECTED' })
-
-    vuln.historySorted.forEach(item => {
-      const ms = new Date(item.timestamp).getTime()
-      if (!Number.isNaN(ms) && ['DETECTED', 'REOPENED', 'RESOLVED'].includes(item.action)) {
-        events.push({ ms, action: item.action })
-      }
-    })
-    events.sort((a, b) => a.ms - b.ms)
-
-    let active = false
-    let activeFrom = null
-    const intervals = []
-    events.forEach(event => {
-      if (['DETECTED', 'REOPENED'].includes(event.action) && !active) {
-        active = true
-        activeFrom = event.ms
-      } else if (event.action === 'RESOLVED' && active) {
-        intervals.push({ start: activeFrom, end: event.ms })
-        active = false
-        activeFrom = null
-      }
-    })
-    if (active && vuln.status === 'RESOLVED' && !events.some(event => event.action === 'RESOLVED')) {
-      const lastSeenMs = new Date(vuln.last_seen).getTime()
-      if (!Number.isNaN(lastSeenMs) && lastSeenMs >= activeFrom) {
-        intervals.push({ start: activeFrom, end: lastSeenMs })
-      }
-      active = false
-    }
-    if (active) intervals.push({ start: activeFrom, end: yearEnd })
-
-    const activeMonths = months.map((month, index) => ({
-      index,
-      active: intervals.some(interval => interval.start <= month.end && interval.end >= month.start)
-    })).filter(month => month.active).map(month => month.index)
-
-    if (!activeMonths.length || yearStart > yearEnd) return []
-
-    const spans = []
-    activeMonths.forEach(month => {
-      const previous = spans[spans.length - 1]
-      if (previous && previous.endMonth === month - 1) {
-        previous.endMonth = month
-      } else {
-        spans.push({ startMonth: month, endMonth: month, details: [] })
-      }
-    })
-
-    spans.forEach(span => {
-      const spanStart = months[span.startMonth].start
-      const spanEnd = months[span.endMonth].end
-      const relevantEvents = events.filter(event => event.ms >= spanStart && event.ms <= spanEnd)
-      const resolved = relevantEvents.filter(event => event.action === 'RESOLVED').at(-1)
-      const activeAgain = relevantEvents.filter(event => ['DETECTED', 'REOPENED'].includes(event.action)).at(-1)
-      const lastTransition = [resolved, activeAgain].filter(Boolean).sort((a, b) => a.ms - b.ms).at(-1)
-
-      span.details = [{
-        ...vuln,
-        status: resolved && (!activeAgain || resolved.ms > activeAgain.ms) ? 'RESOLVED' : 'ACTIVE',
-        resolved_at: resolved?.ms ? new Date(resolved.ms).toISOString() : null,
-        timeline_event_at: lastTransition ? new Date(lastTransition.ms).toISOString() : null,
-        timeline_event_label: lastTransition?.action || null
-      }]
-    })
-
-    return [{
-      key: vuln.id ?? `${vuln.connection_id}:${vuln.agent_id}:${vuln.package_name}:${vuln.package_version}:${vuln.cve_id}`,
-      cve: vuln.cve_id || 'CVE desconocida',
-      severity: vuln.severity || 'UNKNOWN',
-      os: vuln.os_full || [vuln.os_platform, vuln.os_version].filter(Boolean).join(' ') || vuln.package_name || vuln.agent_name || 'N/A',
-      activeSpans: spans
-    }]
-  }).sort((a, b) => a.cve.localeCompare(b.cve) || String(a.key).localeCompare(String(b.key)))
+  return filteredVulnsData.value
+    .map(vuln => createTimelineRow(vuln, months, yearStart, yearEnd))
+    .filter(Boolean)
+    .sort((a, b) => a.cve.localeCompare(b.cve) || String(a.key).localeCompare(String(b.key)))
 })
 
 const yearLabel = computed(() => {
   if (!timelineSlots.value.length) return String(displayYear.value)
   const years = timelineSlots.value.map(slot => fmtYear(slot.startMs))
-  return `${years[0]}${years[0] === years[years.length - 1] ? '' : ` - ${years[years.length - 1]}`}`
+  const lastYear = years[years.length - 1]
+  return years[0] === lastYear ? years[0] : `${years[0]} - ${lastYear}`
 })
 
 const onConnectionChange = async () => {

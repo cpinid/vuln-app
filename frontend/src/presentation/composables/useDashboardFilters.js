@@ -93,9 +93,7 @@ export default function useDashboardFilters(vulns) {
     if (vuln.score_base === null || vuln.score_base === undefined) return false
 
     const score = Number(vuln.score_base)
-    if (min !== null && score < min) return false
-    if (max !== null && score > max) return false
-    return true
+    return !((min !== null && score < min) || (max !== null && score > max))
   }
 
   // Búsqueda en dropdowns
@@ -127,17 +125,17 @@ export default function useDashboardFilters(vulns) {
   const sortOrder = ref('desc')
 
   const sortBy = (key) => {
-    if (sortKey.value !== key) {
+    if (sortKey.value !== key || !sortOrder.value) {
       sortKey.value = key
       sortOrder.value = 'asc'
-    } else if (sortOrder.value === 'asc') {
+      return
+    }
+
+    if (sortOrder.value === 'asc') {
       sortOrder.value = 'desc'
-    } else if (sortOrder.value === 'desc') {
+    } else {
       sortKey.value = ''
       sortOrder.value = ''
-    } else {
-      sortKey.value = key
-      sortOrder.value = 'asc'
     }
   }
 

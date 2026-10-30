@@ -91,41 +91,32 @@ const sortBy = key => {
   sortOrder.value = 1
 }
 
+const matchesSearch = (vuln, query) =>
+  vuln.agent_name?.toLowerCase().includes(query) ||
+  vuln.cve_id?.toLowerCase().includes(query) ||
+  vuln.severity?.toLowerCase().includes(query)
+
+const compareRows = (a, b, key, order) => {
+  const av = a[key]
+  const bv = b[key]
+  const aIsNull = av === null || av === undefined || av === ''
+  const bIsNull = bv === null || bv === undefined || bv === ''
+
+  if (aIsNull && bIsNull) return 0
+  if (aIsNull) return -1 * order
+  if (bIsNull) return order
+  if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * order
+
+  return String(av).localeCompare(String(bv)) * order
+}
+
 const rows = computed(() => {
   if (!props.eventData || !props.show) return []
   const list = props.eventData.details || []
-  
-  let filtered = list
-  if (search.value) {
-    const q = search.value.toLowerCase()
-    filtered = list.filter(v => 
-      v.agent_name?.toLowerCase().includes(q) ||
-      v.cve_id?.toLowerCase().includes(q) ||
-      v.severity?.toLowerCase().includes(q)
-    )
-  }
+  const query = search.value.toLowerCase()
+  const filtered = query ? list.filter(vuln => matchesSearch(vuln, query)) : list
 
-  const key = sortKey.value
-  const order = sortOrder.value
-  return filtered.slice().sort((a, b) => {
-    const av = a[key]
-    const bv = b[key]
-
-    const aIsNull = av === null || av === undefined || av === ''
-    const bIsNull = bv === null || bv === undefined || bv === ''
-
-    if (aIsNull && bIsNull) return 0
-    if (aIsNull) return -1 * order
-    if (bIsNull) return 1 * order
-
-    if (typeof av === 'number' && typeof bv === 'number') {
-      return (av - bv) * order
-    }
-
-    const aStr = String(av)
-    const bStr = String(bv)
-    return aStr.localeCompare(bStr) * order
-  })
+  return filtered.slice().sort((a, b) => compareRows(a, b, sortKey.value, sortOrder.value))
 })
 
 defineExpose({
