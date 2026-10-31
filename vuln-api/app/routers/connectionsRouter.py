@@ -21,7 +21,8 @@ CONNECTION_NOT_FOUND = "Conexión no encontrada"#???? para que fue esto, que inn
 DOMAINS_ALLOWLIST = os.getenv("DOMAINS_ALLOWLIST","localhost").split(",")
 
 #Lista las conexiones establecidas a wazuh guardadas en la base de datos
-@router.get("", response_model=list[WazuhConnectionResponse], status_code=status.HTTP_200_OK)
+@router.get("", response_model=list[WazuhConnectionResponse], status_code=status.HTTP_200_OK,
+            responses={status.HTTP_404_NOT_FOUND: {"description": "Error de base de datos"}})
 def list_connections(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
         return getAllWazuhConnectionsInDb(db)
@@ -35,10 +36,13 @@ def list_connections(current_user: User = Depends(get_current_user), db: Session
  # 1- Si existe ya la conexion con el mismo nombre
  # 2- Testea si se puede establecer la conexion con el servidor de wazuh
  # 3 - Guarda las credenciales y datos del servidor wazuh en la base de datos   
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED,
+             responses={status.HTTP_400_BAD_REQUEST: {"description": "Ya existe una conexión con ese nombre o problema de conexión con Wazuh"},
+                        status.HTTP_408_REQUEST_TIMEOUT: {"description": "Problema de conexión con indexer"},
+                        status.HTTP_500_INTERNAL_SERVER_ERROR: {"description": "Error de base de datos"}})
 def create_connection(request: WazuhConnectionRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if db.query(WazuhConnection).filter(WazuhConnection.name == request.name).first():
-        raise HTTPException(status_code=400, detail="Ya existe una conexión con ese nombre")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ya existe una conexión con ese nombre")
     
     try:
         ok = test_connection(request.indexer_url, request.indexer_user, request.indexer_password)
@@ -67,7 +71,9 @@ def create_connection(request: WazuhConnectionRequest, current_user: User = Depe
     return {"message": "Conexión creada", "id": wazuh_id}
 
 #Revisar
-@router.put("/{conn_id}")
+@router.put("/{conn_id}",
+            responses={status.HTTP_404_NOT_FOUND: {"description": "Conexión no encontrada"},
+                        status.HTTP_400_BAD_REQUEST: {"description": "El dominio del indexador no está en la lista de permitidos"}})
 def update_connection(
     conn_id: int,
     request: WazuhConnectionRequest,
@@ -76,11 +82,11 @@ def update_connection(
 ):
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
-        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CONNECTION_NOT_FOUND)
 
     hostname = urlparse(request.indexer_url).hostname
     if hostname not in DOMAINS_ALLOWLIST:
-        raise HTTPException(status_code=400, detail="El dominio del indexador no está en la lista de permitidos")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El dominio del indexador no está en la lista de permitidos")
 
     conn.name = request.name
     conn.indexer_url = request.indexer_url
@@ -91,7 +97,8 @@ def update_connection(
     return {"message": "Conexión actualizada"}
 
 #REvisar
-@router.delete("/{conn_id}")
+@router.delete("/{conn_id}",
+            responses={status.HTTP_404_NOT_FOUND: {"description": "Conexión no encontrada"}})
 def delete_connection(
     conn_id: int,
     current_user: User = Depends(get_current_user),
@@ -99,12 +106,13 @@ def delete_connection(
 ):
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
-        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CONNECTION_NOT_FOUND)
     db.delete(conn)
     db.commit()
     return {"message": "Conexión eliminada"}
 
-@router.post("/{conn_id}/test")
+@router.post("/{conn_id}/test",
+            responses={status.HTTP_404_NOT_FOUND: {"description": "Conexión no encontrada"}})
 def test_wazuh_connection(
     conn_id: int,
     current_user: User = Depends(get_current_user),
@@ -112,7 +120,7 @@ def test_wazuh_connection(
 ):
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
-        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CONNECTION_NOT_FOUND)
 
     ok = test_connection(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
 
@@ -124,7 +132,9 @@ def test_wazuh_connection(
     return {"ok": ok, "message": "Conexión exitosa" if ok else "No se pudo conectar"}
 
 #Revisar
-@router.post("/{conn_id}/sync")
+@router.post("/{conn_id}/sync",
+            responses={status.HTTP_404_NOT_FOUND: {"description": "Conexión no encontrada"},
+                       status.HTTP_400_BAD_REQUEST: {"description": "La conexión está inactiva"}})
 def sync_connection(
     conn_id: int,
     db: Session = Depends(get_db),
@@ -132,9 +142,9 @@ def sync_connection(
 ):
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
-        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CONNECTION_NOT_FOUND)
     if not conn.is_active:
-        raise HTTPException(status_code=400, detail="La conexión está inactiva")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La conexión está inactiva")
 
     raw_vulns = fetch_all_vulns(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
     count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)

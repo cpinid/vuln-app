@@ -1,6 +1,6 @@
+from time import time
 from typing import Any
 
-from time import time
 from jose import jwt
 
 

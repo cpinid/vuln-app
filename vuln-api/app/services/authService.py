@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from jose import JWTError, jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -65,7 +66,7 @@ def verificarRol(user: User, rolAVerificar: str):
 #Funcion que verifica el primer login del usuario, permitiendole cambiar su clave y activando la cuenta
 def firstLogin(new_password: str, current_user: User, db: Session):
     if current_user.is_active:
-        raise InvalidError(f"Usted ya tiene su cuenta activa! no tiene permitido estar aqui")
+        raise InvalidError("Usted ya tiene su cuenta activa! no tiene permitido estar aqui")
     try:
         current_user.password_hash = hash_password(new_password)
         current_user.is_active = True 
@@ -74,5 +75,5 @@ def firstLogin(new_password: str, current_user: User, db: Session):
         db.commit()
         db.refresh(current_user)
         return current_user
-    except:
-        raise InvalidError(f"Ocurrio un error al actualizar la contraseña")
+    except SQLAlchemyError:
+        raise InvalidError("Ocurrio un error al actualizar la contraseña")
