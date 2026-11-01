@@ -45,7 +45,7 @@ def create_user(request: NewUserRequest, current_user: User = Depends(get_curren
 @router.get("/management/users", response_model=list[UserResponse])
 def list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return usersService.findUserByFilter("all", db)
+        return usersService.find_user_by_filter("all", db)
     except UserNotFoundError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

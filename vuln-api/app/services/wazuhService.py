@@ -6,6 +6,7 @@ from urllib.parse import urlparse, quote
 
 import requests
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.exceptions import NotFoundInDb, InvalidError, SSLError, ConnectionTimeoutError
 from app.core.wazuhServerToken import WazuhServerToken
@@ -448,10 +449,10 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
 # Obtiene todas las conecciones que estan guardadas en la base de datos,
 # solo del wazuh y sus agentes, no las vulnerabilidades como tal
 def get_all_wazuh_connections_in_db(db: Session):
-    connections = db.query(WazuhConnection).all()
-    if not connections:
-        raise NotFoundInDb("No se han encontrado conexiones en la base de datos")   
-    return connections
+    try:
+        return db.query(WazuhConnection).all()
+    except SQLAlchemyError as exc:
+        raise NotFoundInDb("No se han encontrado conexiones en la base de datos") from exc
 
 
 

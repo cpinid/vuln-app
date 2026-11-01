@@ -1,7 +1,5 @@
 #app/services/crypto.py
 import os
-from pydoc import plain
-from unittest import result
 import bcrypt
 from cryptography.fernet import Fernet
 
@@ -27,10 +25,8 @@ def hash_password(password: str) -> str:
 
 #Verifica si la contrasena hasheada es la misma que la ingresada
 def verify_password(plain, hashed):
-    try: 
-        if not bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8")):
-            raise InvalidPasswordError("La contraseña no es correcta")
-        return True
+    try:
+        return bcrypt.checkpw(plain.encode('utf-8'), hashed.encode('utf-8'))
     except (ValueError, TypeError) as exc:
-        raise InvalidPasswordError("Formato de contraseña o hash invalido") from exc
+        raise InvalidPasswordError("La contraseña no es correcta") from exc
     

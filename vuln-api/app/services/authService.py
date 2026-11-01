@@ -14,7 +14,7 @@ from app.db import get_db
 from app.models.userModel import User
 from app.schemas.tokenSchema import TokenPayload, TokenResponse
 from app.services.cryptoService import verify_password, hash_password
-from app.services.usersService import findUserByFilter
+from app.services.usersService import find_user_by_filter
 from app.core.exceptions import InvalidToken, UserNotFoundError, InvalidPasswordError, InvalidError
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
@@ -37,7 +37,7 @@ def create_access_token(payload: TokenPayload, expires_delta: Optional[timedelta
     return TokenResponse(access_token=encoded_jwt)
 
 def authenticate_user(db: Session, username: str, password: str):
-    user = findUserByFilter("username", db, username)
+    user = find_user_by_filter("username", db, username)
     if not user:
         raise UserNotFoundError("No existe el usuario")
     if not verify_password(password, user.password_hash):
