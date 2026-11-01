@@ -94,13 +94,177 @@ def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: s
     db.add_all(history_batch)
 
 
-# revisar
-def process_wazuh_vulnerabilities(
-    db: Session, conn_id: int, vuln_batches
-) -> int:
+# Inserta en la base de datos el lote de nuevas vulnerabilidades y crea su registro histórico DETECTED
+def _flush_new_vulns(
+    db: Session, new_vulns_batch: list[WazuhVulnerability], seen_vuln_ids: set[int]) -> None:
+    """Guarda en lote (bulk insert) las nuevas vulnerabilidades y registra su evento en el historial."""
+    if not new_vulns_batch:
+        return
+    db.add_all(new_vulns_batch)
+    db.flush()
+    history_batch = [
+        VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED", details="Vulnerabilidad identificada por primera vez")
+        for nv in new_vulns_batch]
+    db.add_all(history_batch)
+    for nv in new_vulns_batch:
+        seen_vuln_ids.add(nv.id)
+    new_vulns_batch.clear()
+
+
+# Actualiza la fecha de último visto (last_seen) para todas las vulnerabilidades detectadas en este escaneo
+def _update_last_seen(
+    db: Session, seen_vuln_ids: set[int], now: datetime, batch_size: int = 5000
+) -> None:
+    """Ejecuta una actualización masiva (bulk update) del campo last_seen en lotes de IDs."""
+    if not seen_vuln_ids:
+        return
+    seen_list = list(seen_vuln_ids)
+    for i in range(0, len(seen_list), batch_size):
+        chunk = seen_list[i : i + batch_size]
+        db.query(WazuhVulnerability).filter(
+            WazuhVulnerability.id.in_(chunk)
+        ).update({"last_seen": now}, synchronize_session=False)
+
+
+# Extrae el puntaje CVSS (score_base) y la versión de la métrica (3.1, 2.0, etc.) desde los datos de Wazuh
+def _extract_score_and_version(vuln: dict) -> tuple[float | None, str | None]:
+    """Extrae puntaje base y versión CVSS soportando distintos esquemas (score directo, numérico o estructuras cvss3/cvss2)."""
+    score_obj = vuln.get("score")
+    if isinstance(score_obj, dict):
+        return score_obj.get("base"), score_obj.get("version")
+    if isinstance(score_obj, (int, float)):
+        return float(score_obj), None
+
+    cvss_data = vuln.get("cvss") or {}
+    cvss3 = cvss_data.get("cvss3") or {}
+    if cvss3.get("base_score") is not None:
+        return cvss3.get("base_score"), "3.1"
+
+    cvss2 = cvss_data.get("cvss2") or {}
+    if cvss2.get("base_score") is not None:
+        return cvss2.get("base_score"), "2.0"
+
+    return None, None
+
+
+# Extrae nombre completo, plataforma y versión del sistema operativo desde los formatos de estado o alerta
+def _extract_os_info(v: dict, data: dict) -> tuple[str | None, str | None, str | None]:
+    """Obtiene (os_full, os_platform, os_version) desde el esquema de estados (host.os) o de alertas (data.os)."""
+    host_os = (v.get("host") or {}).get("os") or {}
+    data_os = data.get("os") or {}
+    os_full = host_os.get("full") or data_os.get("full_name") or data_os.get("full")
+    os_platform = host_os.get("platform") or data_os.get("platform")
+    os_version = host_os.get("version") or data_os.get("version")
+    return os_full, os_platform, os_version
+
+
+# Instancia un nuevo objeto WazuhVulnerability con todos sus campos mapeados y listos para persistir
+def _create_new_vuln_instance(
+    conn_id: int,
+    v: dict,
+    data: dict,
+    vuln: dict,
+    agent: dict,
+    pkg: dict,
+    cve_id: str,
+    score_base: float | None,
+    score_version: str | None,
+    now: datetime,
+) -> WazuhVulnerability:
+    """Crea una nueva entidad WazuhVulnerability con estado ACTIVE y sus metadatos correspondientes."""
+    os_full, os_platform, os_version = _extract_os_info(v, data)
+    detected_at = (
+        vuln.get("detected_at")
+        or v.get("timestamp")
+        or v.get("@timestamp")
+        or now
+    )
+    return WazuhVulnerability(
+        connection_id=conn_id,
+        status="ACTIVE",
+        agent_id=agent.get("id"),
+        agent_name=agent.get("name"),
+        os_full=os_full,
+        os_platform=os_platform,
+        os_version=os_version,
+        package_name=pkg.get("name"),
+        package_version=pkg.get("version"),
+        package_type=pkg.get("type") or pkg.get("condition"),
+        package_arch=pkg.get("architecture"),
+        cve_id=cve_id,
+        severity=vuln.get("severity"),
+        score_base=score_base,
+        score_version=score_version,
+        detected_at=detected_at,
+        published_at=vuln.get("published_at") or vuln.get("published"),
+        description=vuln.get("description") or vuln.get("rationale"),
+        reference=vuln.get("reference"),
+        scanner_vendor=(vuln.get("scanner") or {}).get("vendor") or vuln.get("assigner"),
+        first_seen=detected_at,
+        last_seen=detected_at,
+    )
+
+
+# Procesa un registro individual de vulnerabilidad reportado por Wazuh:
+# - Valida identificador CVE
+# - Si ya existe en BD/memoria: la marca como vista y actualiza cambios
+# - Si es nueva: la instancia y encola en el lote de inserción
+def _process_vuln_item(
+    v: dict,
+    conn_id: int,
+    now: datetime,
+    db_vuln_lookup: dict,
+    seen_vuln_ids: set,
+    new_vulns_batch: list,
+    db: Session,
+) -> bool:
+    """Procesa una vulnerabilidad individual. Retorna True si el registro fue procesado válidamente, False si se omitió."""
+    agent = v.get("agent") or {}
+    data = v.get("data") or {}
+    vuln = v.get("vulnerability") or data.get("vulnerability") or {}
+    pkg = v.get("package") or vuln.get("package") or {}
+
+    cve_id = vuln.get("id") or vuln.get("cve")
+    if not cve_id:
+        return False
+
+    agent_id = agent.get("id")
+    pkg_name = pkg.get("name")
+    pkg_version = pkg.get("version")
+    key = (agent_id, cve_id, pkg_name, pkg_version)
+
+    score_base, score_version = _extract_score_and_version(vuln)
+    existing = db_vuln_lookup.get(key)
+
+    if existing:
+        seen_vuln_ids.add(existing.id)
+        _handle_existing_vuln(db, existing, vuln, score_base)
+    else:
+        new_vuln = _create_new_vuln_instance(
+            conn_id, v, data, vuln, agent, pkg, cve_id, score_base, score_version, now
+        )
+        new_vulns_batch.append(new_vuln)
+        db_vuln_lookup[key] = new_vuln
+
+    return True
+
+
+# =========================================================================================
+# FUNCIÓN PRINCIPAL DE SINCRONIZACIÓN DE VULNERABILIDADES
+# =========================================================================================
+# Coordina el procesamiento de los lotes transmitidos desde Wazuh (vía generador/stream).
+# Flujo:
+# 1. Carga en memoria las vulnerabilidades existentes de la conexión para evitar consultas N+1.
+# 2. Itera los lotes y procesa cada vulnerabilidad (actualizando existentes o acumulando nuevas).
+# 3. Inserta nuevas vulnerabilidades en lotes periódicos (batch_size).
+# 4. Actualiza masivamente el timestamp 'last_seen' de todas las vulnerabilidades detectadas.
+# 5. Marca como RESOLVED aquellas que estaban ACTIVE pero ya no aparecieron en el escaneo actual.
+def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> int:
+    """Función orquestadora principal para sincronizar y procesar vulnerabilidades provenientes de Wazuh."""
     count = 0
     seen_vuln_ids = set()
     now = datetime.now(timezone.utc)
+    batch_size = 5000
 
     # 1. Diccionario en memoria para evitar consultas individuales
     all_vulns_in_db = (
@@ -116,148 +280,24 @@ def process_wazuh_vulnerabilities(
         v.id: v for v in all_vulns_in_db if v.status == "ACTIVE"
     }
     new_vulns_batch = []
-    BATCH_SIZE = 5000
 
     # Iterar sobre los lotes que llegan en tiempo real desde Wazuh (Streaming con generador)
     for batch in vuln_batches:
         for v in batch:
-            agent = v.get("agent") or {}
-            data = v.get("data") or {}
-
-            # Extraer información del SO: soporta esquema de estados (host.os) y esquema de alertas (data.os)
-            host_os = (v.get("host") or {}).get("os") or {}
-            data_os = data.get("os") or {}
-            os_full = host_os.get("full") or data_os.get("full_name") or data_os.get("full")
-            os_platform = host_os.get("platform") or data_os.get("platform")
-            os_version = host_os.get("version") or data_os.get("version")
-
-            # Extraer objeto de vulnerabilidad: en estados está en raíz v['vulnerability'], en alertas en data['vulnerability']
-            vuln = v.get("vulnerability") or data.get("vulnerability") or {}
-
-            # Extraer paquete afectado: en estados está en v['package'], en alertas dentro de vuln['package']
-            pkg = v.get("package") or vuln.get("package") or {}
-
-            # Identificador CVE: el índice 'wazuh-states-vulnerabilities-*' usa 'id' (ej. CVE-2023-XXXX),
-            # mientras que en alertas se suele usar la clave 'cve'
-            cve_id = vuln.get("id") or vuln.get("cve")
-            if not cve_id:
-                # Omitir registros que no contengan un identificador de CVE válido
-                continue
-
-            agent_id = agent.get("id")
-            pkg_name = pkg.get("name")
-            pkg_version = pkg.get("version")
-
-            # Clave compuesta única para identificar si la vulnerabilidad ya existe para este agente y paquete
-            key = (agent_id, cve_id, pkg_name, pkg_version)
-            existing = db_vuln_lookup.get(key)
-
-            # Determinación de puntuación y versión CVSS (soporta score con base/version, numérico float o cvss3/cvss2)
-            score_obj = vuln.get("score")
-            if isinstance(score_obj, dict):
-                score_base = score_obj.get("base")
-                score_version = score_obj.get("version")
-            elif isinstance(score_obj, (int, float)):
-                score_base = float(score_obj)
-                score_version = None
-            else:
-                cvss_data = vuln.get("cvss") or {}
-                cvss3 = cvss_data.get("cvss3") or {}
-                cvss2 = cvss_data.get("cvss2") or {}
-                if cvss3.get("base_score") is not None:
-                    score_base = cvss3.get("base_score")
-                    score_version = "3.1"
-                elif cvss2.get("base_score") is not None:
-                    score_base = cvss2.get("base_score")
-                    score_version = "2.0"
-                else:
-                    score_base = None
-                    score_version = None
-
-            if existing:
-                # Si ya existía, marcar que fue vista en este escaneo y actualizar posibles cambios
-                seen_vuln_ids.add(existing.id)
-                _handle_existing_vuln(db, existing, vuln, score_base)
-            else:
-                # Si es nueva, determinar fecha de detección e instanciar el modelo para inserción en lote
-                detected_at = (
-                    vuln.get("detected_at")
-                    or v.get("timestamp")
-                    or v.get("@timestamp")
-                    or now
-                )
-
-                new_vuln = WazuhVulnerability(
-                    connection_id=conn_id,
-                    status="ACTIVE",
-                    agent_id=agent_id,
-                    agent_name=agent.get("name"),
-                    os_full=os_full,
-                    os_platform=os_platform,
-                    os_version=os_version,
-                    package_name=pkg_name,
-                    package_version=pkg_version,
-                    package_type=pkg.get("type") or pkg.get("condition"),
-                    package_arch=pkg.get("architecture"),
-                    cve_id=cve_id,
-                    severity=vuln.get("severity"),
-                    score_base=score_base,
-                    score_version=score_version,
-                    detected_at=detected_at,
-                    published_at=vuln.get("published_at") or vuln.get("published"),
-                    description=vuln.get("description") or vuln.get("rationale"),
-                    reference=vuln.get("reference"),
-                    scanner_vendor=(vuln.get("scanner") or {}).get("vendor") or vuln.get("assigner"),
-                    first_seen=detected_at,
-                    last_seen=detected_at,
-                )
-                new_vulns_batch.append(new_vuln)
-                # Registrar en el lookup en memoria para evitar duplicados dentro del mismo lote/stream
-                db_vuln_lookup[key] = new_vuln
-
-            count += 1
+            if _process_vuln_item(
+                v, conn_id, now, db_vuln_lookup, seen_vuln_ids, new_vulns_batch, db
+            ):
+                count += 1
 
         # Insertar nuevas vulnerabilidades en lotes
-        if len(new_vulns_batch) >= BATCH_SIZE:
-            db.add_all(new_vulns_batch)
-            db.flush()
-            history_batch = [
-                VulnerabilityHistory(
-                    vulnerability_id=nv.id,
-                    action="DETECTED",
-                    details="Vulnerabilidad identificada por primera vez",
-                )
-                for nv in new_vulns_batch
-            ]
-            db.add_all(history_batch)
-            for nv in new_vulns_batch:
-                seen_vuln_ids.add(nv.id)
-            new_vulns_batch.clear()
+        if len(new_vulns_batch) >= batch_size:
+            _flush_new_vulns(db, new_vulns_batch, seen_vuln_ids)
 
     # Insertar remanentes
-    if new_vulns_batch:
-        db.add_all(new_vulns_batch)
-        db.flush()
-        history_batch = [
-            VulnerabilityHistory(
-                vulnerability_id=nv.id,
-                action="DETECTED",
-                details="Vulnerabilidad identificada por primera vez",
-            )
-            for nv in new_vulns_batch
-        ]
-        db.add_all(history_batch)
-        for nv in new_vulns_batch:
-            seen_vuln_ids.add(nv.id)
+    _flush_new_vulns(db, new_vulns_batch, seen_vuln_ids)
 
     # BULK UPDATE DE LAST_SEEN
-    if seen_vuln_ids:
-        seen_list = list(seen_vuln_ids)
-        for i in range(0, len(seen_list), BATCH_SIZE):
-            chunk = seen_list[i : i + BATCH_SIZE]
-            db.query(WazuhVulnerability).filter(
-                WazuhVulnerability.id.in_(chunk)
-            ).update({"last_seen": now}, synchronize_session=False)
+    _update_last_seen(db, seen_vuln_ids, now, batch_size)
 
     _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
     return count
