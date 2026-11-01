@@ -432,7 +432,7 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
         safe_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
         headers = get_auth_header(wazuh_user, wazuh_password)
     except Exception as exc:
-        raise InvalidError(f"Error al procesar la url o credenciales") from exc
+        raise InvalidError("Error al procesar la url o credenciales") from exc
 
     try:
         resp = requests.get(safe_url, headers=headers, verify=VERIFY_SSL, timeout=10)
@@ -448,10 +448,11 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
 # Obtiene todas las conecciones que estan guardadas en la base de datos,
 # solo del wazuh y sus agentes, no las vulnerabilidades como tal
 def get_all_wazuh_connections_in_db(db: Session):
-    try:
-        return db.query(WazuhConnection).all()
-    except:
-        raise NotFoundInDb("No se han encontrado conexiones en la base de datos")
+    connections = db.query(WazuhConnection).all()
+    if not connections:
+        raise NotFoundInDb("No se han encontrado conexiones en la base de datos")   
+    return connections
+
 
 
 def get_or_update_token(conn: WazuhConnection) -> WazuhServerToken:

@@ -21,13 +21,13 @@ def validate_strong_password(password: str) -> None:
         raise InvalidNewPassword(f"La contraseña no es suficientemente robusta: {', '.join(errors)}")
 
 #Verifica si el dominio ingresado se encuentra en los dominios asignados en el .env
-def verify_domain(indexer_url: str, Domains: set[str]) -> bool:
+def verify_domain(indexer_url: str, domains: set[str]) -> bool:
     hostname = urlparse(indexer_url).hostname
 
     if not hostname:
         raise ValueError(f"URL invalida o sin hostname: {indexer_url}")
     
-    if hostname.lower() not in Domains:
+    if hostname.lower() not in domains:
         raise DomainNotFound("El dominio del indexador no está en la lista de permitidos")
     else:
         return True

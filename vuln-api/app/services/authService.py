@@ -32,9 +32,9 @@ def create_access_token(payload: TokenPayload, expires_delta: Optional[timedelta
     #Agregamos la expiracion al payload en numerico
     to_encode["exp"] = int(expire.timestamp())
     #Generamos el jwt
-    encodedJWT = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     #Lo retornamos como el esquema tokenResponse para que tenga la estructura correcta 
-    return TokenResponse(access_token=encodedJWT)
+    return TokenResponse(access_token=encoded_jwt)
 
 def authenticate_user(db: Session, username: str, password: str):
     user = findUserByFilter("username", db, username)
@@ -48,8 +48,8 @@ def authenticate_user(db: Session, username: str, password: str):
 def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        tokenData = TokenPayload(**payload)
-        user_id = int(tokenData.sub)
+        token_data = TokenPayload(**payload)
+        user_id = int(token_data.sub)
     except (JWTError, ValidationError, ValueError, TypeError):
         raise InvalidToken("El token no es valido o ha expirado")
     user = db.query(User).filter(User.id == user_id).first()
@@ -58,10 +58,10 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
     return user
 
 #Verifica si el rol enviado en el jwt es el mismo rol del usuario
-def verificar_rol(user: User, rolAVerificar: str):
-    if not user or not rolAVerificar:
+def verificar_rol(user: User, rol_a_verificar: str):
+    if not user or not rol_a_verificar:
         return False
-    return user.role.lower() == rolAVerificar.lower()
+    return user.role.lower() == rol_a_verificar.lower()
 
 #Funcion que verifica el primer login del usuario, permitiendole cambiar su clave y activando la cuenta
 def first_login(new_password: str, current_user: User, db: Session):

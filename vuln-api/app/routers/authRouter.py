@@ -21,12 +21,12 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute") 
 #Login comun y corriente, genera el jwt usado para recoger la id del usuario
-def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)) -> TokenResponse:
+def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     try:
         user = authenticate_user(db, form_data.username, form_data.password)
         payload = TokenPayload(sub=str(user.id), role=user.role)
-        tokenResponse = create_access_token(payload)
-        return tokenResponse
+        token_response = create_access_token(payload)
+        return token_response
     except InvalidToken as err:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

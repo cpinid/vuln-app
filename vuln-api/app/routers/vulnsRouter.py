@@ -49,7 +49,6 @@ def _sync_all_connections():
                 #REVISAR
                 count_list = sync_from_indexer(db, conn)
                 vuln_count = count_list[0]
-                group_count = count_list[1]
                 #TODO Enviar cantidad de grupos modificados
                 sync_state["results"].append({"connection": conn.name, "synced": vuln_count, "ok": True})
             except Exception as e:

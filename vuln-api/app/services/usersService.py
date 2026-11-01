@@ -28,10 +28,10 @@ def get_current_user(db: Session, token: str = Depends(oauth2_scheme)):
     try:
         #Se valida que el payload tenga la estructura correcta y que el token sea valido
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        tokenData = TokenPayload.model_validate(payload)
+        token_data = TokenPayload.model_validate(payload)
     except(jwt.PyJWTError, ValidationError):
         raise InvalidToken("Token invalido o expirado")
-    user = db.query(User).filter(User.id == int(tokenData.sub)).first()
+    user = db.query(User).filter(User.id == int(token_data.sub)).first()
     if not user:
         raise UserNotFoundError("Usuario no encontrado")
     else:
@@ -42,7 +42,7 @@ def create_user(request: NewUserRequest, db: Session, current_user: User):
     if current_user.role != "admin":
         raise RoleCantDo("Solo un administrador puede crear usuarios")
 
-    if not verifyUserName(request.username, db):
+    if not verify_user_name(request.username, db):
         new_user = User(
             username=request.username, 
             password_hash=hash_password(request.password),
@@ -63,7 +63,7 @@ def delete_user(user_id: int, db: Session, current_user: User):
 
     if(user_id == current_user.id):
         raise UserIsSame("No puedes eliminarte a ti mismo!")
-    user = findUserByFilter("id", db, user_id)
+    user = find_user_by_filter("id", db, user_id)
     if not user:
         raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
     db.delete(user)
@@ -78,13 +78,13 @@ def modify_user(user_id: int, request: ExistingUserRequest, db: Session, current
     if request.role is not None and current_user.role != "admin":
         raise RoleCantDo("Solo un administrador puede modificar roles")
     
-    user = findUserByFilter("id", db, user_id)
+    user = find_user_by_filter("id", db, user_id)
 
     if not user:
         raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
     
     if(request.username):
-        if verifyUserName(request.username, db, user_id):
+        if verify_user_name(request.username, db, user_id):
             raise UsernameAlreadyExistsError("Ya existe un usuario con ese nombre")
         user.username = request.username
     
@@ -100,23 +100,23 @@ def modify_user(user_id: int, request: ExistingUserRequest, db: Session, current
     return user
 
 #Funcion creada para buscar usuarios por filtros, por el momento, tenemos que busque a todos, por username o por id
-def findUserByFilter(filterType: str, db: Session, filterValue: str = None):
-    if filterType == "all":
-        return getAllUsers(db)
+def find_user_by_filter(filter_type: str, db: Session, filter_value: str = None):
+    if filter_type == "all":
+        return get_all_users(db)
         
-    elif filterType == "username":
-        return db.query(User).filter(User.username == filterValue).first()
+    elif filter_type == "username":
+        return db.query(User).filter(User.username == filter_value).first()
     
-    elif filterType == "id":
-        if filterValue is None or not str(filterValue).isdigit():
+    elif filter_type == "id":
+        if filter_value is None or not str(filter_value).isdigit():
             return None     
-        return db.query(User).filter(User.id == int(filterValue)).first()
+        return db.query(User).filter(User.id == int(filter_value)).first()
     
     return None
 
 #Verifica si el nombre ingresado ya pertenece a algun usuario de la base de datos, true si existe, false si no
-def verifyUserName(username: str, db: Session, exclude_user: int = None):
-    existing = findUserByFilter("username", db, username)
+def verify_user_name(username: str, db: Session, exclude_user: int = None):
+    existing = find_user_by_filter("username", db, username)
     if not existing:
         return False
     
@@ -126,7 +126,7 @@ def verifyUserName(username: str, db: Session, exclude_user: int = None):
     return True
 
 #Obtiene todos los usuarios
-def getAllUsers(db: Session = Depends(get_db)):
+def get_all_users(db: Session = Depends(get_db)):
     users = db.query(User).all()
     return users
 
