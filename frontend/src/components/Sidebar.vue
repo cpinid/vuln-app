@@ -57,7 +57,8 @@
       </a>
 
       <a 
-        href="#" 
+        v-if="isAdmin"
+        href="#"
         @click.prevent="handleNavClick('/config-wazuh')" 
         class="nav-item" 
         :class="{ 'router-link-active': route.path === '/config-wazuh' }"

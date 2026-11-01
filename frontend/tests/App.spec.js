@@ -142,7 +142,7 @@ describe('App.vue', () => {
     expect(configUserLink).toBe(undefined)
   })
 
-  it('navigates to config-wazuh when clicking wazuh config link', async () => {
+  it('can not go to config as a regular user', async () => {
     const wrapper = mount(App, {
       global: {
         stubs: ['router-view', 'router-link']
@@ -153,9 +153,7 @@ describe('App.vue', () => {
       el.text().includes('Administar conexiones Wazuh')
     )
 
-    await configWazuhLink.trigger('click')
-
-    expect(mockPush).toHaveBeenCalledWith('/config-wazuh')
+    expect(configWazuhLink).toBe(undefined)
   })
 
   it('renders change-password router-link in sidebar footer', () => {

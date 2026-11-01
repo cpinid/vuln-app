@@ -6,7 +6,7 @@
         <h1 class="title">Panorama de Amenazas</h1>
         <p class="subtitle">Visualiza y gestiona el inventario de vulnerabilidades reportado por Wazuh.</p>
       </div>
-      <div>
+      <div v-if="isAdmin">
         <button class="btn btn-primary" @click="syncVulns" :disabled="syncing">
           <svg v-if="syncing" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
           <svg v-else xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.59-9.5l1.75 1.93"></path></svg>
@@ -214,10 +214,12 @@ import clickOutside from '../directives/clickOutside'
 import DashboardTimelineMock from './components/DashboardTimelineMock.vue'
 import useDashboardState from '../composables/useDashboardState'
 import severities from '../../api/severities.js';
+import { onMounted, ref } from 'vue';
 
 const vClickOutside = clickOutside
 const currentTimelineYear = new Date().getFullYear()
 const dashboardState = useDashboardState()
+const isAdmin = ref(false)
 
 const {
   syncing,
@@ -250,6 +252,10 @@ const {
 } = dashboardState
 
 defineExpose(dashboardState)
+
+onMounted(() => {
+  isAdmin.value = localStorage.getItem('role') == 'admin'
+})
 </script>
 
 <style scoped src="./Dashboard.css"></style>

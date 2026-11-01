@@ -113,7 +113,7 @@ def test_sync_vulnerabilities_unauthorized(client, db_session):
 @patch("app.routers.connectionsRouter.fetch_all_vulns")
 def test_sync_vulnerabilities_success(mock_fetch, client, db_session):
     from app.services.cryptoService import hash_password
-    test_user = User(username="admin", password_hash=hash_password("admin"), is_active=True)
+    test_user = User(username="admin", password_hash=hash_password("admin"), role="admin", is_active=True)
     db_session.add(test_user)
     conn = WazuhConnection(
         name="test",

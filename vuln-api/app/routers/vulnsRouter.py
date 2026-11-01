@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session, selectinload
 from app.core.dbFunctions import DwellDays, TotalAgeDays
+from app.core.exceptions import RoleCantDo
 
 from app.db import get_db, SessionLocal
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
@@ -79,6 +80,9 @@ def sync_all_connections(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if current_user.role != "admin":
+        raise RoleCantDo(f"Solo un administrador puede sincronizar las vulnerabilidades")
+
     # Modo asíncrono: responde 202 al instante y evita el 504 de nginx.
     if background:
         with _start_lock:
