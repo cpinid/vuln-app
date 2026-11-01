@@ -11,7 +11,7 @@ from app.core.exceptions import DatabaseError
 
 #Guarda las tuplas de conexiones de wazuh en la base de datos
 #Intenta hacer commit, pero si ocurre algun error hace rollback
-def guardar_conexion_dB(request: WazuhConnectionRequest, db: Session):
+def guardar_conexion_db(request: WazuhConnectionRequest, db: Session):
     conn = WazuhConnection(
         name=request.name,
         indexer_url=request.indexer_url,

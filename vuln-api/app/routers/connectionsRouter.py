@@ -11,8 +11,8 @@ from app.models.wazuhConnection import WazuhConnection
 from app.schemas.wazuhSchema import WazuhConnectionRequest, WazuhConnectionResponse
 from app.services.authService import get_current_user
 from app.services.cryptoService import encrypt, decrypt
-from app.services.dbService import guardarConexionDB
-from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection, getAllWazuhConnectionsInDb
+from app.services.dbService import guardar_conexion_db
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection, get_all_wazuh_connections_in_db
 from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLError, ConnectionTimeoutError, DatabaseError
 
 router = APIRouter(prefix="/wazuh-connections", tags=["Connections"])
@@ -25,7 +25,7 @@ DOMAINS_ALLOWLIST = os.getenv("DOMAINS_ALLOWLIST","localhost").split(",")
             responses={status.HTTP_404_NOT_FOUND: {"description": "Error de base de datos"}})
 def list_connections(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return getAllWazuhConnectionsInDb(db)
+        return get_all_wazuh_connections_in_db(db)
     except NotFoundInDb as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -62,7 +62,7 @@ def create_connection(request: WazuhConnectionRequest, current_user: User = Depe
             detail="No se pudo autenticar con el servidor Wazuh (credenciales o permisos inválidos)"
         )
     try:
-        wazuh_id = guardarConexionDB(request, db)
+        wazuh_id = guardar_conexion_db(request, db)
     except DatabaseError as err:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

@@ -6,7 +6,7 @@ from app.db import get_db
 from app.models.userModel import User
 from app.schemas.userSchema import NewUserRequest, UserResponse, ExistingUserRequest
 from app.services.authService import get_current_user
-from app.services.usersService import createUser, findUserByFilter, deleteUser, modifyUser
+from app.services import usersService
 from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidToken, RoleCantDo, UserIsSame, InvalidPasswordError
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -30,7 +30,7 @@ def get_user_me(current_user: User = Depends(get_current_user)):
 @router.post("/management/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def create_user(request: NewUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return createUser(request, db, current_user)
+        return usersService.create_user(request, db, current_user)
     except UsernameAlreadyExistsError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -45,7 +45,7 @@ def create_user(request: NewUserRequest, current_user: User = Depends(get_curren
 @router.get("/management/users", response_model=list[UserResponse])
 def list_users(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return findUserByFilter("all", db)
+        return usersService.findUserByFilter("all", db)
     except UserNotFoundError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -55,7 +55,7 @@ def list_users(current_user: User = Depends(get_current_user), db: Session = Dep
 @router.delete("/management/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        deleteUser(user_id, db, current_user)
+        usersService.delete_user(user_id, db, current_user)
     except UserIsSame as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -75,7 +75,7 @@ def delete_user(user_id: int, current_user: User = Depends(get_current_user), db
 @router.put("/me", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
 def update_user(request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return modifyUser(current_user.id, request, db, current_user)
+        return usersService.modify_user(current_user.id, request, db, current_user)
     except RoleCantDo as err:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -100,7 +100,7 @@ def update_user(request: ExistingUserRequest, current_user: User = Depends(get_c
 @router.put("/management/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
 def update_user_by_admin(user_id: int, request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return modifyUser(user_id, request, db, current_user)
+        return usersService.modify_user(user_id, request, db, current_user)
     except RoleCantDo as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

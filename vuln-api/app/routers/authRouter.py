@@ -11,7 +11,7 @@ from app.schemas.tokenSchema import TokenResponse, TokenPayload
 from app.schemas.userSchema import UserResponse
 from app.services.securityService import validate_strong_password
 from app.services.cryptoService import verify_password
-from app.services.authService import authenticate_user, create_access_token, firstLogin, get_current_user
+from app.services.authService import authenticate_user, create_access_token, first_login, get_current_user
 from app.limiter import limiter # <-- Importar el limitador
 from app.core.exceptions import InvalidToken, InvalidPasswordError, InvalidNewPassword, InvalidError
 
@@ -61,7 +61,7 @@ def change_password(request: ChangePasswordRequest, current_user: Annotated[User
             detail=str(err)
         )
     try:
-        return firstLogin(request.new_password, current_user, db)
+        return first_login(request.new_password, current_user, db)
     except InvalidError as err:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

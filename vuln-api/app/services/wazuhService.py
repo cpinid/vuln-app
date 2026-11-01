@@ -14,7 +14,7 @@ from app.models.wazuhConnection import WazuhConnection
 from app.models.wazuhGroupModel import WazuhGroup, RawWazuhGroup
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
 from app.services.cryptoService import decrypt
-from app.services.securityService import verifyDomain, get_auth_header, get_token_header
+from app.services.securityService import verify_domain, get_auth_header, get_token_header
 
 VULN_INDEX = "wazuh-states-vulnerabilities-*"
 VERIFY_SSL = os.getenv("VERIFY_SSL", "True").lower() == "true"
@@ -426,7 +426,7 @@ def sync_from_indexer(db: Session, conn: WazuhConnection) -> list[int]:
 # 2- Intenta generar la cabezera del http
 # 3- Se genera la cabezera del http y se intenta acceder a ella, si puede, la devuelve + 200, si no, excepciones
 def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> bool:
-    verifyDomain(indexer_url, DOMAINS_ALLOWLIST)
+    verify_domain(indexer_url, DOMAINS_ALLOWLIST)
     try:
         parsed = urlparse(indexer_url)
         safe_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
