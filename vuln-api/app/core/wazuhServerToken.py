@@ -1,11 +1,7 @@
-import os
 from time import time
 from typing import Any
 
-from jose import jwt
-
-ALGORITHM = "HS256"
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
+from jose import jwt, JWTError
 
 
 class WazuhServerToken:
@@ -21,11 +17,9 @@ class WazuhServerToken:
         return now >= self.expires
 
     def update(self, token: str):
+        self.token = token
         try:
-            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_signature": True})
-            return payload
-        except jwt.ExpiredSignatureError:
-            raise ValueError("Token expiro")
-        except jwt.InvalidTokenError as e:
-            raise ValueError(f"Token invalido: {str(e)}")
-                                
+            self.claims = jwt.get_unverified_claims(token)
+        except JWTError as e:
+            raise ValueError(f"Token inválido: {e}")
+        self.expires = int(self.claims["exp"])
