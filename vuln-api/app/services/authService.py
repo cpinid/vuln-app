@@ -39,9 +39,9 @@ def create_access_token(payload: TokenPayload, expires_delta: Optional[timedelta
 def authenticate_user(db: Session, username: str, password: str):
     user = findUserByFilter("username", db, username)
     if not user:
-        raise UserNotFoundError(f"No existe el usuario")
+        raise UserNotFoundError("No existe el usuario")
     if not verify_password(password, user.password_hash):
-        raise InvalidPasswordError(f"Contraseña invalida o incorrecta")
+        raise InvalidPasswordError("Contraseña invalida o incorrecta")
     return user
 
 #Obtiene el usuario actual verificando que el jwt que se envia contenga su id
@@ -58,13 +58,13 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
     return user
 
 #Verifica si el rol enviado en el jwt es el mismo rol del usuario
-def verificarRol(user: User, rolAVerificar: str):
+def verificar_rol(user: User, rolAVerificar: str):
     if not user or not rolAVerificar:
         return False
     return user.role.lower() == rolAVerificar.lower()
 
 #Funcion que verifica el primer login del usuario, permitiendole cambiar su clave y activando la cuenta
-def firstLogin(new_password: str, current_user: User, db: Session):
+def first_login(new_password: str, current_user: User, db: Session):
     if current_user.is_active:
         raise InvalidError("Usted ya tiene su cuenta activa! no tiene permitido estar aqui")
     try:

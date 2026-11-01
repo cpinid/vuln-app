@@ -447,11 +447,11 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
 
 # Obtiene todas las conecciones que estan guardadas en la base de datos,
 # solo del wazuh y sus agentes, no las vulnerabilidades como tal
-def getAllWazuhConnectionsInDb(db: Session):
+def get_all_wazuh_connections_in_db(db: Session):
     try:
         return db.query(WazuhConnection).all()
     except:
-        raise NotFoundInDb(f"No se han encontrado conexiones en la base de datos")
+        raise NotFoundInDb("No se han encontrado conexiones en la base de datos")
 
 
 def get_or_update_token(conn: WazuhConnection) -> WazuhServerToken:

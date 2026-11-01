@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session, selectinload
-#from sqlalchemy import func
 from app.core.dbFunctions import DwellDays, TotalAgeDays
 
 from app.db import get_db, SessionLocal

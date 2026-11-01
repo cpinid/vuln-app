@@ -44,12 +44,12 @@ def change_password(request: ChangePasswordRequest, current_user: Annotated[User
     if(request.old_password == request.new_password):
         raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(f"No puede ser la misma contraña!")
+                    detail=("No puede ser la misma contraseña!")
                 )
     if(request.new_password != request.confirm_password):
         raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(f"Las contraseñas no coinciden!")
+                    detail=("Las contraseñas no coinciden!")
                 )
     try:
         verify_password(request.old_password, current_user.password_hash)

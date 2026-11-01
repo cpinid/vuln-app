@@ -43,7 +43,7 @@ def get_auth_header(user: str, password: str):
 def get_token_header(token: str):
     return {"Authorization": f"Bearer {token}"}
 
-def getWazuhUrl(indexer_url: str, wzU: str, wzP: str):
+def get_wazuh_url(indexer_url: str):
     parsed = urlparse(indexer_url)
     safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}"
     return safe_base_url
