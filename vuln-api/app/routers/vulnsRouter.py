@@ -43,12 +43,15 @@ def _sync_all_connections():
         db = SessionLocal()
         conns = db.query(WazuhConnection).filter(WazuhConnection.is_active == True).all()
         sync_state["total"] = len(conns)
+        print(f"Sincronizando vulnerabilidades para {len(conns)} conexiones activas a las {datetime.now(timezone.utc).isoformat()}")
 
         for conn in conns:
+            print(f"Sincronizando vulnerabilidades para conexión {conn.name} a las {datetime.now(timezone.utc).isoformat()}")
             sync_state["current_connection"] = conn.name
             try:
                 #REVISAR
                 count_list = sync_from_indexer(db, conn)
+                print(count_list)
                 vuln_count = count_list[0]
                 group_count = count_list[1] #Cantidad de grupos contados
                 sync_state["results"].append({
@@ -59,8 +62,10 @@ def _sync_all_connections():
                 })
             except Exception as e:
                 db.rollback()
+                print(f"Error al sincronizar conexión {conn.name}: {str(e)}")
                 sync_state["results"].append({"connection": conn.name, "ok": False, "error": str(e)})
             finally:
+                print(f"Sincronización de vulnerabilidades completada para conexión {conn.name}. Total procesadas: {sync_state['processed']}")
                 sync_state["processed"] += 1
     finally:
         sync_state.update(
