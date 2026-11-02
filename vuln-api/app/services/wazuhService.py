@@ -12,12 +12,14 @@ from app.core.exceptions import NotFoundInDb, InvalidError, SSLError, Connection
 from app.core.wazuhServerToken import WazuhServerToken
 from app.models.vulnerabilityHistory import VulnerabilityHistory
 from app.models.wazuhConnection import WazuhConnection
+from app.models.agentsModel import Agent
 from app.models.wazuhGroupModel import WazuhGroup, RawWazuhGroup
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
 from app.services.cryptoService import decrypt
 from app.services.securityService import verify_domain, get_auth_header, get_token_header
 
 VULN_INDEX = "wazuh-states-vulnerabilities-*"
+AGENTS_INDEX = "/agents"
 VERIFY_SSL = os.getenv("VERIFY_SSL", "True").lower() == "true"
 raw_allowlist = os.getenv("DOMAINS_ALLOWLIST", "localhost")
 DOMAINS_ALLOWLIST = {d.strip().lower() for d in raw_allowlist.split(",") if d.strip()}
@@ -508,3 +510,41 @@ def get_or_update_token(conn: WazuhConnection) -> WazuhServerToken:
         server_token = WazuhServerToken(data['data']['token'])
         token_list[conn.id] = server_token
     return server_token
+
+def get_agents_with_groups(wazuhServerUrl: str, db: Session, wazuh_user: str, wazuh_password: str) -> list[dict]:
+
+    """
+    Obtiene todos los agentes y sus grupos desde una conexión de Wazuh.
+    :param wazuhServerUrl: URL del servidor Wazuh
+    :param db: Sesión de base de datos
+    :param wazuh_user: Usuario de Wazuh
+    :param wazuh_password: Contraseña de Wazuh
+    :return: Lista de diccionarios con información de agentes y sus grupos
+    """
+    if not wazuhServerUrl:
+        raise ValueError(f"URL no permitida: {wazuhServerUrl}")
+
+    parsed = urlparse(wazuhServerUrl)
+    # 1. Normalizar URL base eliminando barras finales sobrantes para evitar errores de ruteo
+    safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}".rstrip("/")
+
+    url = f"{safe_base_url}/{AGENTS_INDEX}"
+    headers = get_auth_header(wazuh_user, wazuh_password)
+
+    resp = requests.get(url, headers=headers, verify=VERIFY_SSL, timeout=300)
+    resp.raise_for_status()
+    data = resp.json()
+    agents = data.get('data', {}).get('affected_items', [])
+    
+    # Para cada agente, obtener sus grupos
+    for agent in agents:
+        try:
+            new_agent = Agent(id=agent.get('id'), name=agent.get('name'), agent_group = agent.get('groups', []))
+            db.add(new_agent)
+            db.commit()
+            db.refresh(new_agent)
+        except:
+            db.rollback()
+            print(f"Error al guardar el agente {agent.get('name')} en la base de datos.")
+            continue
+    return agents

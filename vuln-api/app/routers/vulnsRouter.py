@@ -11,9 +11,12 @@ from app.db import get_db, SessionLocal
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
 from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
+from app.models.wazuhGroupModel import WazuhGroup
+from app.models.agentsModel import Agent
 from app.services.authService import get_current_user
 from app.services.cryptoService import decrypt
-from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer
+from app.services.groupService import get_all_users_groups
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer, get_agents_with_groups
 
 router = APIRouter(prefix="/vulns", tags=["Vulnerabilities"])
 
@@ -160,8 +163,6 @@ def list_vulns(
             WazuhVulnerability.first_seen
         ).label("total_age_days"),
     )
-
-    # Aplicar filtros de búsqueda
     if connection_id:
         query = query.filter(WazuhVulnerability.connection_id == connection_id)
     if severity:
@@ -238,3 +239,22 @@ def list_vulns(
         }
         for v, dwell, age in results
     ]
+
+@router.get("/agents")
+def list_agents(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    
+    # Obtener los grupos a los que pertenece el usuario actual
+    user_groups = get_all_users_groups(db, current_user.id)
+
+    conns = db.query(WazuhConnection).filter(WazuhConnection.is_active == True).all()
+    for conn in conns:
+        try:
+            get_agents = get_agents_with_groups(conn.server_url)
+        except:
+            print(f"Error al obtener agentes para la conexión {conn.name}")
+            continue
+
+    return get_agents
