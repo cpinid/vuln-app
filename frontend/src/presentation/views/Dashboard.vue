@@ -42,26 +42,26 @@
     <div v-show="showFilters" class="card filter-panel" v-click-outside="closeAllDropdowns">
       <div class="filter-row" style="align-items: flex-end;">
         <div class="f-group">
-          <label>Conexión Wazuh</label>
-          <select v-model="filters.connection_id" class="filter-input" @change="onDashboardConnectionChange">
+          <label for="dash-filter-connection">Conexión Wazuh</label>
+          <select id="dash-filter-connection" v-model="filters.connection_id" class="filter-input" @change="onDashboardConnectionChange">
             <option value="">Todas las conexiones</option>
             <option v-for="conn in connections" :key="conn.id" :value="conn.id">{{ conn.name }}</option>
           </select>
         </div>
 
         <div class="f-group">
-          <label>Agente (Nombre)</label>
-          <input type="text" v-model="filters.agent_name" placeholder="Ej: ubuntu-server" class="filter-input" @keyup.enter="applyFilters">
+          <label for="dash-filter-agent">Agente (Nombre)</label>
+          <input id="dash-filter-agent" type="text" v-model="filters.agent_name" placeholder="Ej: ubuntu-server" class="filter-input" @keyup.enter="applyFilters">
         </div>
 
         <div class="f-group">
-          <label>CVE ID</label>
-          <input type="text" v-model="filters.cve_id" placeholder="Ej: CVE-2023-..." class="filter-input" @keyup.enter="applyFilters">
+          <label for="dash-filter-cve">CVE ID</label>
+          <input id="dash-filter-cve" type="text" v-model="filters.cve_id" placeholder="Ej: CVE-2023-..." class="filter-input" @keyup.enter="applyFilters">
         </div>
 
         <div class="f-group">
-          <label>Severidad</label>
-          <select v-model="filters.severity" class="filter-input">
+          <label for="dash-filter-severity">Severidad</label>
+          <select id="dash-filter-severity" v-model="filters.severity" class="filter-input">
             <option value="">Todas</option>
             <option v-for="sev in severities.all" :key="sev.id" :value="sev.id">{{ sev.name}}</option>
           </select>

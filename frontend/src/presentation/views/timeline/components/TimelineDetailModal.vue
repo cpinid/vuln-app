@@ -7,7 +7,7 @@
           <p class="text-muted">{{ eventData.details.length }} registros</p>
         </div>
         <div class="modal-top-right">
-          <input type="text" v-model="search" placeholder="Buscar..." class="modal-search">
+          <input type="text" v-model="search" placeholder="Buscar..." class="modal-search" aria-label="Buscar en el detalle">
           <button class="modal-close" @click="emit('close')">&times;</button>
         </div>
       </div>

@@ -3,21 +3,21 @@
     <div class="filter-row">
       <!-- Conexión Wazuh -->
       <div class="f-group">
-        <label>Conexión Wazuh</label>
-        <select v-model="connectionModel" @change="emit('connection-change')" class="filter-input">
+        <label for="tf-connection">Conexión Wazuh</label>
+        <select id="tf-connection" v-model="connectionModel" @change="emit('connection-change')" class="filter-input">
           <option value="" disabled>Selecciona servidor...</option>
           <option v-for="conn in connections" :key="conn.id" :value="conn.id">{{ conn.name }}</option>
         </select>
       </div>
 
       <div class="f-group popover-wrap" ref="agentsWrapRef">
-        <label>Equipos / Agentes</label>
-        <button type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('agents')">
+        <label for="tf-agents-toggle">Equipos / Agentes</label>
+        <button id="tf-agents-toggle" type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('agents')">
           <span>{{ selectedAgentsModel.length ? selectedAgentsModel.length + ' sel.' : 'Todos' }}</span>
           <span>▼</span>
         </button>
         <div v-if="dropdowns.agents" class="dd-panel fade-in" @click.stop>
-          <input type="text" v-model="search.agent" placeholder="Buscar agente..." class="dd-search">
+          <input type="text" v-model="search.agent" placeholder="Buscar agente..." class="dd-search" aria-label="Buscar agente">
           <div class="dd-actions">
             <span @click="selectAllAgents">Todos</span>
             <span @click="clearAgents">Limpiar</span>
@@ -33,13 +33,13 @@
 
       <!-- Vulnerabilidades -->
       <div class="f-group popover-wrap" ref="vulnsWrapRef">
-        <label>Vulnerabilidad</label>
-        <button type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('vulns')">
+        <label for="tf-vulns-toggle">Vulnerabilidad</label>
+        <button id="tf-vulns-toggle" type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('vulns')">
           <span>{{ selectedVulnsModel.length ? selectedVulnsModel.length + ' sel.' : 'Todas' }}</span>
           <span>▼</span>
         </button>
         <div v-if="dropdowns.vulns" class="dd-panel fade-in" @click.stop>
-          <input type="text" v-model="search.vuln" placeholder="Buscar CVE..." class="dd-search">
+          <input type="text" v-model="search.vuln" placeholder="Buscar CVE..." class="dd-search" aria-label="Buscar CVE">
           <div class="dd-actions">
             <span @click="selectAllVulns">Todas</span>
             <span @click="clearVulns">Limpiar</span>
@@ -54,8 +54,8 @@
       </div>
 
       <div class="f-group">
-        <label>Periodo</label>
-        <div class="chip-row">
+        <span class="f-label" id="tf-period-label">Periodo</span>
+        <div class="chip-row" role="group" aria-labelledby="tf-period-label">
           <button
             v-for="periodOption in periods"
             :key="periodOption.v"
@@ -70,8 +70,8 @@
       </div>
 
       <div class="f-group" v-if="period === 'day'">
-        <label>Día</label>
-        <input type="date" v-model="customDateModel" class="filter-input">
+        <label for="tf-date">Día</label>
+        <input id="tf-date" type="date" v-model="customDateModel" class="filter-input">
       </div>
 
       <div class="f-group f-action">
@@ -218,7 +218,8 @@ onBeforeUnmount(() => {
   border-right: none; 
 }
 
-.f-group label { 
+.f-group label, 
+.f-group .f-label { 
   font-size: 0.7rem; 
   font-weight: 700; 
   color: var(--text-muted); 

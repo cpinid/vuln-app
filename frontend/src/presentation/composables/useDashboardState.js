@@ -196,7 +196,7 @@ export default function useDashboardState() {
       vulns.value = res.data || []
   
       const headerTotal = res.headers?.['x-total-count']
-      totalVulns.value = headerTotal ? parseInt(headerTotal, 10) : 0
+      totalVulns.value = headerTotal ? Number.parseInt(headerTotal, 10) : 0
       updateFilterOptions()
     } catch (err) {
       // Si la API falla, inyecta mock data sin mostrar error si hay fallback
