@@ -73,10 +73,33 @@
       </div>
     </div>
 
-    <DashboardTimelineMock :year="currentTimelineYear" />
+    <div class="dashboard-tabs" role="tablist" aria-label="Vistas del dashboard">
+      <button
+        id="timeline-tab"
+        class="dashboard-tab"
+        :class="{ active: activeView === 'timeline' }"
+        role="tab"
+        :aria-selected="activeView === 'timeline'"
+        aria-controls="timeline-panel"
+        @click="activeView = 'timeline'"
+      >Línea de Tiempo</button>
+      <button
+        id="vulnerabilities-tab"
+        class="dashboard-tab"
+        :class="{ active: activeView === 'list' }"
+        role="tab"
+        :aria-selected="activeView === 'list'"
+        aria-controls="vulnerabilities-panel"
+        @click="activeView = 'list'"
+      >Listado de vulnerabilidades</button>
+    </div>
+
+    <section v-if="activeView === 'timeline'" id="timeline-panel" role="tabpanel" aria-labelledby="timeline-tab">
+      <DashboardTimelineMock :year="currentTimelineYear" />
+    </section>
 
     <!-- Indicador de Carga -->
-    <div v-if="loading" class="empty-state">
+    <div v-if="activeView === 'list' && loading" class="empty-state">
       <div class="spinner-box">
         <svg class="spin" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
       </div>
@@ -84,7 +107,7 @@
     </div>
 
     <!-- Table -->
-    <div v-else class="card" style="padding: 0;">
+    <section v-else-if="activeView === 'list'" id="vulnerabilities-panel" role="tabpanel" aria-labelledby="vulnerabilities-tab" class="card" style="padding: 0;">
       <div class="table-wrapper">
         <div v-if="totalPages > 1 || totalVulns > 0 || (sortedVulns && sortedVulns.length > 0)" class="pagination-header">
           <span class="pagination-info">
@@ -206,7 +229,7 @@
           <p style="color: var(--text-muted); font-size: 0.9rem;">Prueba cambiando los filtros de búsqueda o sincroniza con Wazuh.</p>
         </div>
       </div>
-    </div>
+    </section>
 
   </div>
 </template>
@@ -220,6 +243,7 @@ import { onMounted, ref } from 'vue';
 
 const vClickOutside = clickOutside
 const currentTimelineYear = new Date().getFullYear()
+const activeView = ref('timeline')
 const dashboardState = useDashboardState()
 const isAdmin = ref(false)
 
