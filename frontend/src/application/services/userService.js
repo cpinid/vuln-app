@@ -9,6 +9,10 @@ const userService = {
     return apiClient.get('/users/management/users');
   },
 
+  getUsersGroups: async () => {
+    return apiClient.get('/users/management/users_groups');
+  },
+
   createUser: async (userData) => {
     return apiClient.post('/users/management/users', userData);
   },
