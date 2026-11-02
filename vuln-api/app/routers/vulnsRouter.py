@@ -145,6 +145,7 @@ def list_vulns(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
     query = db.query(
         WazuhVulnerability,
         DwellDays(
@@ -190,6 +191,7 @@ def list_vulns(
     # Aplicar paginación a nivel de base de datos
     results = query.offset(skip).limit(limit).all()
 
+    print(f"Vulnerabilidades encontradas: {len(results)} de un total de {total_count}")
     return [
         {
             "id": v.id,
