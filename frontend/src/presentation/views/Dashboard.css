@@ -112,6 +112,7 @@ th {
 .vuln-table .col-severity { width: 12%; }
 .vuln-table .col-cve { width: 15%; }
 .vuln-table .col-agent { width: 15%; }
+.vuln-table .col-agent-group { width: 14%; }
 .vuln-table .col-package { width: 28%; }
 .vuln-table .col-timeline { width: 20%; }
 

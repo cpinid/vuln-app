@@ -128,6 +128,7 @@
               <th @click="sortBy('score_base')" style="width: 8%;">Score CVSS</th>
               <th @click="sortBy('cve_id')" class="col-cve">CVE ID</th>
               <th @click="sortBy('agent_name')" class="col-agent">Agente</th>
+              <th class="col-agent-group">Grupo(s) del agente</th>
               <th @click="sortBy('package_name')" class="col-package">Software Afectado</th>
               <th @click="sortBy('dwell_time_days')" style="width: 8%;">Días Activa</th>
               <th class="col-timeline">Registro Base</th>
@@ -151,6 +152,7 @@
                   <span>{{ vuln.agent_name || vuln.agent_id || 'N/A' }}</span>
                 </div>
               </td>
+              <td>{{ vuln.agent_groups?.length ? vuln.agent_groups.join(', ') : '-' }}</td>
               <td>
                 <div class="package-info">
                   <span class="pkg-name">{{ vuln.package_name }}</span>
