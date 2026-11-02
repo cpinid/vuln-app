@@ -27,8 +27,11 @@ class ChangePasswordRequest(BaseModel):
     confirm_password: str
 
 
-class ExistingUserRequest(BaseModel):
-    id: int
-    username: str
+class ModifySelfRequest(BaseModel):
     password: str
+
+
+class ModifyUserRequest(BaseModel):
+    username: str
     role: str
+    groups: list[int]

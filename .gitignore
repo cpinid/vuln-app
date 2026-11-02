@@ -8,6 +8,8 @@ reports/
 
 vuln-api/coverage.xml
 vuln-api/.coverage
+vuln-api/tests/.coverage
+vuln-api/junit
 frontend/coverage/
 frontend/node_modules/
 certbot/*

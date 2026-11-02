@@ -27,10 +27,11 @@
           <table v-else-if="users.length > 0" aria-label="Lista de usuarios">
             <thead>
               <tr>
-                <th style="width:15%;">ID</th>
-                <th style="width:45%;">Nombre de usuario</th>
-                <th style="width:30%;">Rol</th>
-                <th style="width:10%;"></th>
+                <th style="width:5%;">ID</th>
+                <th style="width:30%;">Nombre de usuario</th>
+                <th style="width:10%;">Rol</th>
+                <th style="width:40%;">Grupos</th>
+                <th style="width:20%;"></th>
               </tr>
             </thead>
             <tbody>
@@ -42,7 +43,16 @@
                     {{ translateRole(user.role) }}
                   </span>
                 </td>
+                <td>
+                  <span v-for="group in usersGroups[user.id]" class="group">
+                    {{ allGroups[group].connection }}:{{ allGroups[group].name }}
+                    <span class="group-agent-count">{{ allGroups[group].agent_count }}</span>
+                  </span>
+                </td>
                 <td style="text-align: right;">
+                  <button class="btn-icon" @click="openEditModal(user)" title="Editar">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                  </button>
                   <button class="btn-icon btn-icon-danger" @click="deleteUserAdmin(user.id)" title="Eliminar">
                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                   </button>
@@ -66,7 +76,7 @@
           <h2 class="title" style="font-size: 1.25rem;">Añadir nuevo usuario</h2>
           <button type="button" class="btn-close" @click="closeModal">&times;</button>
         </div>
-        
+
         <form @submit.prevent="handleAddUser">
           <div class="form-group">
             <label class="form-label" for="new-user-username">Nombre de usuario</label>
@@ -75,7 +85,7 @@
               <input id="new-user-username" type="text" v-model="newUser.username" class="form-input" required placeholder="Ej: analista_soc">
             </div>
           </div>
-          
+
           <div class="form-group">
             <label class="form-label" for="new-user-password">Contraseña inicial</label>
             <div class="input-icon">
@@ -96,12 +106,63 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
             {{ error }}
           </div>
-          
+
           <div class="modal-actions" style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 1rem;">
             <button type="button" class="btn btn-outline" @click="closeModal">Cancelar</button>
             <button type="submit" class="btn btn-primary" :disabled="loading">
               <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
               <span v-else>Crear Usuario</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Edit User Modal -->
+    <div v-if="showEditModal" class="modal-overlay" @click.self="closeModal">
+      <div class="modal-content card fade-in">
+        <div class="card-header" style="margin-bottom: 1.5rem; padding-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
+          <h2 class="title" style="font-size: 1.25rem;">Editar usuario</h2>
+          <button type="button" class="btn-close" @click="closeModal">&times;</button>
+        </div>
+
+        <form @submit.prevent="handleEditUser">
+          <div class="form-group">
+            <label class="form-label" for="edit-user-username">Nombre de usuario</label>
+            <div class="input-icon">
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <input id="edit-user-username" type="text" v-model="editUser.username" class="form-input" required placeholder="Ej: analista_soc">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="edit-user-role">Rol del usuario</label>
+            <select id="edit-user-role" v-model="editUser.role" class="form-input" required style="padding-left: 1rem;">
+              <option value="user">Usuario</option>
+              <option value="admin">Administrador</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="edit-user-groups">Grupos</label>
+            <div>
+              <span v-for="group in allGroups" class="group listed-group" :class="[addedGroups.findIndex((a => a == group.id)) == -1 ? 'unused-group' : 'used-group']" @click="handleGroupClick(group)">
+                {{ group.connection }}:{{ group.name }}
+                <span class="group-agent-count">{{ group.agent_count }}</span>
+              </span>
+            </div>
+          </div>
+
+          <div v-if="error" class="alert alert-danger fade-in">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            {{ error }}
+          </div>
+
+          <div class="modal-actions" style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 1rem;">
+            <button type="button" class="btn btn-outline" @click="closeModal">Cancelar</button>
+            <button type="submit" class="btn btn-primary" :disabled="loading">
+              <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
+              <span v-else>Guardar</span>
             </button>
           </div>
         </form>
@@ -114,8 +175,12 @@
 import { ref, onMounted } from 'vue'
 import userService from '../../application/services/userService'
 import Swal from 'sweetalert2'
+import groupService from '../../application/services/groupService';
 
 const users = ref([])
+const allGroups = ref({})
+const addedGroups = ref([])
+const usersGroups = ref({})
 const loadingUsers = ref(false)
 const isSilentLoading = ref(false)
 const usersError = ref('')
@@ -124,6 +189,10 @@ const showAddModal = ref(false)
 const newUser = ref({ username: '', password: '', role: 'user' })
 const error = ref('')
 const loading = ref(false)
+
+const showEditModal = ref(false)
+const editUser = ref({})
+const editUserGroups = ref([])
 
 const translateRole = (role) => {
   if (role === 'admin') return 'Administrador'
@@ -137,13 +206,19 @@ const fetchUsers = async (silent = false) => {
   usersError.value = ''
   try {
     const res = await userService.getUsers()
-    
+
     let allUsers = []
     if (Array.isArray(res.data)) allUsers = res.data
     else if (res.data && Array.isArray(res.data.data)) allUsers = res.data.data
     else allUsers = res.data || []
 
     users.value = allUsers
+
+    const res2 = await groupService.getAll()
+    allGroups.value = res2.data
+
+    const res3 = await userService.getUsersGroups()
+    usersGroups.value = res3.data
   } catch (err) {
     // Texto exacto esperado por ConfigUser.spec.js:54
     usersError.value = 'No se pudieron cargar los administradores.'
@@ -163,18 +238,22 @@ const closeModal = () => {
   showAddModal.value = false
   error.value = ''
   newUser.value = { username: '', password: '', role: 'user' }
+
+  showEditModal.value = false
+  editUser.value = {}
+  editUserGroups.value = []
 }
 
 const handleAddUser = async () => {
   error.value = ''
   loading.value = true
-  
+
   if(!newUser.value.username || !newUser.value.password) {
     error.value = 'El nombre de usuario y la contraseña no pueden estar vacíos.'
     loading.value = false
     return
   }
-  
+
   try {
     const payload = {
       username: newUser.value.username.trim(),
@@ -186,7 +265,7 @@ const handleAddUser = async () => {
 
     closeModal()
     await fetchUsers(true)
-    
+
     Swal.fire({
       title: '¡Éxito!',
       text: 'Usuario creado correctamente.',
@@ -202,6 +281,68 @@ const handleAddUser = async () => {
       error.value = err.response.data.detail
     } else {
       error.value = 'Error al crear el usuario. Asegúrate de que no exista o de tener los permisos.'
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleGroupClick = (group) => {
+  console.log(group.id)
+  const index = addedGroups.value.findIndex((a => a == group.id))
+  if (index != -1)
+    addedGroups.value.splice(index, 1)
+  else
+    addedGroups.value.push(group.id)
+}
+
+const openEditModal = (user) => {
+  showEditModal.value = true
+  editUser.value = {
+    id: user.id,
+    username: user.username,
+    role: user.role
+  }
+
+  var temp = []
+  if (usersGroups.value[user.id])
+    usersGroups.value[user.id].forEach(group => {
+      temp.push(`${allGroups.value[group].connection}:${allGroups.value[group].name}`)
+    });
+  editUserGroups.value = temp
+
+  addedGroups.value = usersGroups.value[user.id]
+  if (addedGroups.value == undefined)
+    addedGroups.value = []
+}
+
+const handleEditUser = async () => {
+  try {
+    const payload = {
+      username: editUser.value.username,
+      role: editUser.value.role,
+      groups: addedGroups.value
+    }
+    await userService.updateUserByAdmin(editUser.value.id, payload)
+
+    closeModal()
+    await fetchUsers(true)
+
+    Swal.fire({
+      title: '¡Éxito!',
+      text: 'Usuario modificado correctamente.',
+      icon: 'success',
+      background: 'var(--bg-panel)',
+      color: 'var(--text-main)',
+      confirmButtonColor: 'var(--primary)',
+      timer: 2000,
+      showConfirmButton: false
+    })
+  } catch (err) {
+    if (err.response && err.response.data && err.response.data.detail) {
+      error.value = err.response.data.detail
+    } else {
+      error.value = 'Error al modificar el usuario. Asegúrate de que exista o de tener los permisos.'
     }
   } finally {
     loading.value = false
@@ -296,6 +437,33 @@ defineExpose({
   background-color: rgba(107, 114, 128, 0.1);
   color: var(--text-muted, #6b7280);
   border: 1px solid rgba(107, 114, 128, 0.2);
+}
+
+.group {
+  padding: 0.25rem 0.25rem;
+  margin-right: 0.2rem;
+  border-radius: 9999px;
+  background-color: #bdd2ff;
+  border: 1px solid #2d74e6;
+  line-height: 2.1rem;
+}
+.group-agent-count {
+  padding: 0.1rem 0.1rem;
+  margin-left: 0.2rem;
+  border-radius: 9999px;
+  background-color: #d3d3d3;
+  border: 1px solid #8b8b8b;
+}
+.listed-group {
+  cursor: pointer;
+}
+.unused-group {
+  background-color: #d3d3d3;
+  border: 1px solid #777777;
+}
+.used-group {
+  background-color: #c2ffcf;
+  border: 1px solid #30963d;
 }
 
 .alert { padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.5rem; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }

@@ -1,12 +1,11 @@
 # app/routers/users.py
-from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.userModel import User
-from app.schemas.userSchema import NewUserRequest, UserResponse, ExistingUserRequest
+from app.schemas.userSchema import NewUserRequest, UserResponse, ModifySelfRequest, ModifyUserRequest
 from app.services.authService import get_current_user
 from app.services import usersService, groupService
 from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidToken, RoleCantDo, UserIsSame, InvalidPasswordError
@@ -89,9 +88,9 @@ def delete_user(user_id: int, current_user: User = Depends(get_current_user), db
         )
 #Modifica el usuario de un... usuario, o sea, a el mismo
 @router.put("/me", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
-def update_user(request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_user(request: ModifySelfRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
-        return usersService.modify_user(current_user.id, request, db, current_user)
+        return usersService.modify_self_user(request, db, current_user)
     except RoleCantDo as err:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -114,7 +113,7 @@ def update_user(request: ExistingUserRequest, current_user: User = Depends(get_c
         )
 #Modifica un usuario por un [Rol], este puede modificar cosas de otro usuario mientras no se borre a el mismo
 @router.put("/management/users/{user_id}", response_model=UserResponse, status_code=status.HTTP_202_ACCEPTED)
-def update_user_by_admin(user_id: int, request: ExistingUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def update_user_by_admin(user_id: int, request: ModifyUserRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     try:
         return usersService.modify_user(user_id, request, db, current_user)
     except RoleCantDo as err:

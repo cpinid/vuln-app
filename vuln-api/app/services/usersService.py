@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.userModel import User
+from app.services import groupService
 from app.services.cryptoService import hash_password, verify_password
-from app.schemas.userSchema import NewUserRequest, ExistingUserRequest
+from app.schemas.userSchema import NewUserRequest, ModifySelfRequest, ModifyUserRequest
 from app.schemas.tokenSchema import TokenPayload
 from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken, RoleCantDo, UserIsSame
 
@@ -70,8 +71,25 @@ def delete_user(user_id: int, db: Session, current_user: User):
     db.commit()
     return {"message": "Usuario eliminado"}
 
+# Permite al usuario modificar su propio nombre y contraseña
+def modify_self_user(request: ModifySelfRequest, db: Session, current_user: User):
+    user_id = current_user.id
+    user = find_user_by_filter("id", db, user_id)
+
+    if not user:
+        raise UserNotFoundError(f"Usuario con id {user_id} no encontrado")
+
+    if request.password:
+        if verify_password(request.password, user.password_hash):
+            raise InvalidPasswordError("La nueva contraseña debe ser distinta a la anterior")
+        user.password_hash = hash_password(request.password)
+
+    db.commit()
+    db.refresh(user)
+    return user
+
 #Permite modificar al usuario su nombre y/o contrasena, verifica que no sean vacias ni que sean la misma que la anterior
-def modify_user(user_id: int, request: ExistingUserRequest, db: Session, current_user: User):
+def modify_user(user_id: int, request: ModifyUserRequest, db: Session, current_user: User):
     if current_user.role != "admin" and current_user.id != user_id:
         raise RoleCantDo("No tienes permisos para modificar este usuario")
     
@@ -87,15 +105,14 @@ def modify_user(user_id: int, request: ExistingUserRequest, db: Session, current
         if verify_user_name(request.username, db, user_id):
             raise UsernameAlreadyExistsError("Ya existe un usuario con ese nombre")
         user.username = request.username
-    
-    if(request.password):
-        if verify_password(request.password, user.password_hash):
-            raise InvalidPasswordError("La nueva contraseña debe ser distinta a la anterior")
-        user.password_hash = hash_password(request.password)
-        
+
     if(request.role and current_user.role == "admin"):
          user.role = request.role
     db.commit()
+
+    if len(request.groups) > 0:
+        groupService.set_user_groups(user.id, request.groups, db)
+
     db.refresh(user)
     return user
 
