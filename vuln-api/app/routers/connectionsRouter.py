@@ -1,5 +1,6 @@
 # app/routers/connections.py
 import os
+import requests
 from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from app.services import dbService
 from app.services.authService import get_current_user
 from app.services.cryptoService import encrypt, decrypt
 from app.services.dbService import guardar_conexion_db
-from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection, get_all_wazuh_connections_in_db
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection, get_all_wazuh_connections_in_db, sync_agents_and_groups
 from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLError, ConnectionTimeoutError, \
     DatabaseError, RoleCantDo
 
@@ -152,8 +153,22 @@ def sync_connection(
     if not conn.is_active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="La conexión está inactiva")
 
-    raw_vulns = fetch_all_vulns(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
-    count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
-    db.commit()
+    try:
+        # Usar la conexión elegida en la URL: sus credenciales del Server sirven
+        # para los grupos/agentes y las del Indexer para las vulnerabilidades.
+        group_count, agent_count = sync_agents_and_groups(db, conn)
+        raw_vulns = fetch_all_vulns(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
+        count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
+        # Confirmar todo junto; los servicios anteriores solo hicieron flush.
+        db.commit()
+    except (requests.exceptions.RequestException, InvalidError) as exc:
+        # Deshacer también los grupos y agentes si alguna consulta falla:
+        # la conexión no debe quedar sincronizada a medias.
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="No se pudo sincronizar la conexión con Wazuh") from exc
+    except Exception:
+        db.rollback()
+        raise
 
-    return {"synced": count, "connection": conn.name}
+    # Son cantidades procesadas; incluyen tanto altas como actualizaciones.
+    return {"synced": count, "connection": conn.name, "groups": group_count, "agents": agent_count}

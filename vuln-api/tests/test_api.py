@@ -10,6 +10,13 @@ from app.core.exceptions import InvalidToken, UserNotFoundError
 from datetime import datetime
 
 
+@pytest.fixture(autouse=True)
+def mock_agent_inventory(monkeypatch):
+    # Estos tests validan vulnerabilidades; el inventario se prueba en test_agents.py.
+    for module in ("connectionsRouter", "vulnsRouter"):
+        monkeypatch.setattr(f"app.routers.{module}.sync_agents_and_groups", lambda db, conn: (0, 0))
+
+
 #helpers
 
 def _create_user(db, username="admin", password="admin", is_active=True, role = "admin"):

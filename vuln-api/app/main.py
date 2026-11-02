@@ -22,7 +22,8 @@ MIGRATION_FILE = Path(__file__).resolve().parent.parent / "migrations" / "20-pos
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 1. Crear tablas en la BD
+    # 1. Crear las tablas que faltan, incluidas agents y agent_groups.
+    # create_all no modifica las columnas ni las claves de tablas ya existentes.
     Base.metadata.create_all(bind=engine)
 
     # 1.2 Migración (hypertables, índices y funciones)

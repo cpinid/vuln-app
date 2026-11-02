@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.exceptions import NotFoundInDb, InvalidError, SSLError, ConnectionTimeoutError
 from app.core.wazuhServerToken import WazuhServerToken
+from app.models.agentModel import WazuhAgent, RawWazuhAgent
 from app.models.vulnerabilityHistory import VulnerabilityHistory
 from app.models.wazuhConnection import WazuhConnection
 from app.models.wazuhGroupModel import WazuhGroup, RawWazuhGroup
@@ -400,24 +401,63 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str) -> G
         session.close()
 
 
-def fetch_all_groups(conn: WazuhConnection) -> list[RawWazuhGroup]:
-    """
-    Obtiene todas las vulnerabilidades desde una conexión de Wazuh.
-
-    No modifica la base de datos, para eso usar sync_all_vulns.
-    :param conn: Conexión a Wazuh
-    :return: Generador de vulnerabilidades
-    """
+def _fetch_server_items(conn: WazuhConnection, resource: str, sort: str) -> list[dict]:
+    """Lee todas las páginas antes de modificar agentes o grupos en la BD."""
+    # Grupos y agentes se consultan en el Wazuh Server de esta conexión,
+    # usando un token Bearer; las vulnerabilidades se obtienen del Indexer.
     server_token = get_or_update_token(conn)
     headers = get_token_header(server_token.token)
-    url = f"{conn.server_url}/groups"
-    resp = requests.get(url, headers=headers, verify=VERIFY_SSL, timeout=300)
-    resp.raise_for_status()
-    data = resp.json()
-    return list(map(RawWazuhGroup, data['data']['affected_items']))
+    url = f"{conn.server_url.rstrip('/')}/{resource}"
+    items = []
+    while True:
+        # offset salta los registros ya recibidos; limit pide hasta 500 por página.
+        # sort mantiene un orden explícito mientras avanzamos por las páginas.
+        resp = requests.get(
+            url, headers=headers, verify=VERIFY_SSL, timeout=300,
+            params={"offset": len(items), "limit": 500, "sort": sort},
+        )
+        # Un error HTTP detiene la lectura antes de procesar el inventario en la BD.
+        resp.raise_for_status()
+        try:
+            payload = resp.json()
+            data = payload["data"]
+            # affected_items contiene esta página; total_affected_items indica
+            # cuántos registros se esperan entre todas las páginas.
+            page = data["affected_items"]
+            total = data["total_affected_items"]
+            # Wazuh también puede informar errores dentro de una respuesta HTTP 200.
+            # Rechazar resultados parciales evita interpretar grupos faltantes como bajas.
+            if (payload.get("error", 0) or data.get("total_failed_items", 0)
+                    or data.get("failed_items") or not isinstance(page, list)
+                    or not isinstance(total, int) or total < 0):
+                raise ValueError("Respuesta incompleta de Wazuh")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise InvalidError(f"Respuesta inválida al obtener {resource} de Wazuh") from exc
+        items.extend(page)
+        if len(items) >= total:
+            return items
+        if not page:
+            # Si faltan registros y la página llegó vacía, no podemos continuar:
+            # fallamos en vez de guardar una sincronización incompleta.
+            raise InvalidError(f"Paginación incompleta al obtener {resource} de Wazuh")
+
+
+def fetch_all_groups(conn: WazuhConnection) -> list[RawWazuhGroup]:
+    """Obtiene los grupos del Wazuh Server de la conexión elegida."""
+    return [RawWazuhGroup(item) for item in _fetch_server_items(conn, "groups", "name")]
+
+
+def fetch_all_agents(conn: WazuhConnection) -> list[RawWazuhAgent]:
+    """GET /agents con el token y la URL del servidor guardados en la conexión."""
+    try:
+        return [RawWazuhAgent(item) for item in _fetch_server_items(conn, "agents", "name")]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise InvalidError("Respuesta inválida al obtener agentes de Wazuh") from exc
 
 
 def process_wazuh_groups(db: Session, conn_id: int, new_groups: list[RawWazuhGroup]) -> int:
+    # Buscar solo grupos de esta conexión evita mezclar nombres entre servidores.
+    # El diccionario permite encontrar cada grupo sin hacer una consulta por elemento.
     existing_groups = db.query(WazuhGroup).filter_by(connection_id=conn_id).all()
     group_lookup = {g.group_name: g for g in existing_groups}
     count = 0
@@ -425,7 +465,10 @@ def process_wazuh_groups(db: Session, conn_id: int, new_groups: list[RawWazuhGro
         existing = group_lookup.get(group.name)
         if existing and group.name == existing.group_name:
             existing.agent_count = group.count
+            # Un grupo que reaparece se reactiva conservando su ID local.
+            existing.deleted = False
             db.add(existing)
+            # Al final, en el diccionario solo quedarán los grupos que ya no llegaron.
             group_lookup.pop(group.name)
         else:
             new_group = WazuhGroup(
@@ -436,21 +479,66 @@ def process_wazuh_groups(db: Session, conn_id: int, new_groups: list[RawWazuhGro
             db.add(new_group)
         count += 1
     for name, group in group_lookup.items():
+        # Conservar el grupo para no perder sus referencias, pero marcarlo como baja.
         group.deleted = True
         db.add(group)
-    db.commit()
+    # flush ejecuta los cambios y obtiene IDs, pero NO confirma la transacción.
+    # El commit lo hace el flujo de sincronización cuando termina correctamente.
+    db.flush()
     return count
+
+
+def process_wazuh_agents(db: Session, conn_id: int, new_agents: list[RawWazuhAgent]) -> int:
+    """Actualiza agentes y reemplaza sus asociaciones con los grupos existentes."""
+    # Convertir nombres recibidos de Wazuh en objetos de grupos locales activos.
+    groups = db.query(WazuhGroup).filter_by(connection_id=conn_id, deleted=False).all()
+    group_lookup = {group.group_name: group for group in groups}
+    # Validar todas las asociaciones antes de escribir; nunca asociar grupos de otra conexión.
+    if any(name not in group_lookup for agent in new_agents for name in agent.groups):
+        raise InvalidError("El agente pertenece a un grupo no sincronizado de la conexión")
+
+    existing = db.query(WazuhAgent).filter_by(connection_id=conn_id).all()
+    # La conexión y el nombre permiten repetir la sincronización sin duplicados.
+    # Si cambia el nombre en Wazuh, se considera un agente nuevo.
+    agent_lookup = {agent.name: agent for agent in existing}
+    for raw_agent in new_agents:
+        agent = agent_lookup.get(raw_agent.name)
+        if agent is None:
+            agent = WazuhAgent(connection_id=conn_id, name=raw_agent.name)
+            db.add(agent)
+            # Registrar también las altas en el diccionario evita duplicarlas
+            # si el mismo nombre aparece más de una vez en la respuesta recibida.
+            agent_lookup[raw_agent.name] = agent
+        agent.name = raw_agent.name
+        # dict.fromkeys elimina nombres repetidos conservando su orden.
+        # Asignar la lista completa hace que el ORM actualice agent_groups:
+        # agrega asociaciones nuevas y quita las anteriores que ya no correspondan.
+        agent.groups = [group_lookup[name] for name in dict.fromkeys(raw_agent.groups)]
+    # No elimina agentes ausentes de la respuesta: actualiza o crea los recibidos.
+    # Tampoco confirma aquí la transacción; así el llamador puede hacer rollback.
+    db.flush()
+    return len(new_agents)
+
+
+def sync_agents_and_groups(db: Session, conn: WazuhConnection) -> tuple[int, int]:
+    # Obtener ambas respuestas antes de escribir: si falla la consulta de agentes,
+    # todavía no se habrá cambiado el estado de los grupos locales.
+    raw_groups = fetch_all_groups(conn)
+    raw_agents = fetch_all_agents(conn)
+    # Persistir primero los grupos para que sus IDs existan al asociar los agentes.
+    group_count = process_wazuh_groups(db, conn.id, raw_groups)
+    agent_count = process_wazuh_agents(db, conn.id, raw_agents)
+    return group_count, agent_count
 
 
 def sync_from_indexer(db: Session, conn: WazuhConnection) -> list[int]:
     """
-    Sincroniza todas las vulnerabilidades y grupos de agentes desde una conexión de Wazuh a la base de datos.
+    Sincroniza vulnerabilidades, grupos y agentes de una conexión de Wazuh.
     :param db: Conexión a la base de datos
     :param conn: Conexión a Wazuh
-    :return: Lista de cantidad de vulnerabilidades añadidas, y cantidad de grupos añadidos
+    :return: Cantidades de vulnerabilidades, grupos y agentes procesados
     """
-    raw_groups = fetch_all_groups(conn)
-    group_count = process_wazuh_groups(db, conn.id, raw_groups)
+    group_count, agent_count = sync_agents_and_groups(db, conn)
 
     raw_vulns = fetch_all_vulns(
         conn.indexer_url,
@@ -459,8 +547,11 @@ def sync_from_indexer(db: Session, conn: WazuhConnection) -> list[int]:
     )
     vuln_count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
 
+    # Una sola confirmación guarda grupos, agentes y vulnerabilidades. Estos
+    # últimos se sincronizan en el mismo flujo, sin una relación agente-vulnerabilidad.
     db.commit()
-    return [vuln_count, group_count]
+    # Orden de los valores que luego aparece en logs, por ejemplo [20374, 6, 13].
+    return [vuln_count, group_count, agent_count]
 
 
 # TEstea si se puede establecer conexion con el servidor de wazuh
@@ -498,9 +589,12 @@ def get_all_wazuh_connections_in_db(db: Session) -> list[WazuhConnection]:
 
 
 def get_or_update_token(conn: WazuhConnection) -> WazuhServerToken:
+    # La caché se separa por conexión para reutilizar el token de cada servidor.
     server_token = token_list.get(conn.id)
     if (server_token is None) or server_token.is_expired():
-        url = f"{conn.server_url}/security/user/authenticate"
+        url = f"{conn.server_url.rstrip('/')}/security/user/authenticate"
+        # La contraseña se guarda cifrada y se descifra solo al preparar la
+        # autenticación con Basic Auth. El token recibido se usa en los GET posteriores.
         headers = get_auth_header(conn.server_user, decrypt(conn.server_password))
         resp = requests.post(url, headers=headers, verify=VERIFY_SSL, timeout=300)
         resp.raise_for_status()

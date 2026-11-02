@@ -13,7 +13,7 @@ from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
 from app.services.authService import get_current_user
 from app.services.cryptoService import decrypt
-from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer
+from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer, sync_agents_and_groups
 
 router = APIRouter(prefix="/vulns", tags=["Vulnerabilities"])
 
@@ -49,7 +49,8 @@ def _sync_all_connections():
             print(f"Sincronizando vulnerabilidades para conexión {conn.name} a las {datetime.now(timezone.utc).isoformat()}")
             sync_state["current_connection"] = conn.name
             try:
-                #REVISAR
+                # El servicio confirma la transacción de esta conexión y devuelve
+                # [vulnerabilidades procesadas, grupos procesados, agentes procesados].
                 count_list = sync_from_indexer(db, conn)
                 print(count_list)
                 vuln_count = count_list[0]
@@ -58,13 +59,17 @@ def _sync_all_connections():
                     "connection": conn.name,
                     "synced": vuln_count,
                     "groups": group_count,
+                    "agents": count_list[2],
                     "ok": True
                 })
             except Exception as e:
+                # Revertir esta conexión y registrar el fallo sin detener las siguientes.
                 db.rollback()
                 print(f"Error al sincronizar conexión {conn.name}: {str(e)}")
                 sync_state["results"].append({"connection": conn.name, "ok": False, "error": str(e)})
             finally:
+                # processed cuenta conexiones terminadas, no vulnerabilidades.
+                # Este mensaje se imprime antes del incremento de la línea siguiente.
                 print(f"Sincronización de vulnerabilidades completada para conexión {conn.name}. Total procesadas: {sync_state['processed']}")
                 sync_state["processed"] += 1
     finally:
@@ -114,6 +119,9 @@ def sync_all_connections(
 
     for conn in conns:
         try:
+            # También incluir el inventario de agentes y grupos cuando se solicita
+            # la sincronización sin segundo plano. Cada conexión tiene su commit.
+            group_count, agent_count = sync_agents_and_groups(db, conn)
             raw_vulns = fetch_all_vulns(
                 conn.indexer_url,
                 conn.indexer_user,
@@ -122,7 +130,7 @@ def sync_all_connections(
 
             count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
             db.commit()
-            results.append({"connection": conn.name, "synced": count, "ok": True})
+            results.append({"connection": conn.name, "synced": count, "groups": group_count, "agents": agent_count, "ok": True})
         except Exception as e:
             db.rollback()
             results.append({"connection": conn.name, "ok": False, "error": str(e)})

@@ -1,9 +1,15 @@
--- Crear hypertable para wazuh_vulnerabilities (ejecutar después de crear la tabla)
--- \c vulnerabilidades_db;
--- Crear hypertable con columna de tiempo: detected_at
+-- Los scripts de /docker-entrypoint-initdb.d solo se ejecutan al crear el volumen.
+-- Asegurar la extensión también en bases existentes antes de usar sus funciones.
+-- IF NOT EXISTS permite volver a ejecutar la migración en cada arranque.
+CREATE EXTENSION IF NOT EXISTS timescaledb;
 
---
+-- Identificar los agentes por conexión y nombre antes de quitar el ID de Wazuh.
+-- Esto conserva agents.id y las relaciones de agent_groups, que usan ese ID local.
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_agent_connection_name ON agents (connection_id, name);
+ALTER TABLE agents DROP COLUMN IF EXISTS agent_id;
 
+-- La hypertable se particiona por detected_at. Antes de convertirla hay que
+-- quitar la FK que apunta a ella y las claves únicas que no incluyen esa fecha.
 ALTER TABLE vulnerability_history
     DROP CONSTRAINT IF EXISTS vulnerability_history_vulnerability_id_fkey;
 
@@ -12,7 +18,8 @@ ALTER TABLE vulnerability_history
 ALTER TABLE wazuh_vulnerabilities DROP CONSTRAINT IF EXISTS uniq_wazuh_vuln;
 ALTER TABLE wazuh_vulnerabilities DROP CONSTRAINT IF EXISTS wazuh_vulnerabilities_pkey;
 
--- crear hypertable
+-- Convertir la tabla existente en una hypertable con intervalos de siete días.
+-- migrate_data conserva y migra sus filas; if_not_exists tolera conversiones previas.
 SELECT create_hypertable('wazuh_vulnerabilities', 'detected_at',
     chunk_time_interval => INTERVAL '7 days',
     migrate_data => TRUE, if_not_exists => TRUE);
