@@ -66,12 +66,31 @@ describe('Dashboard.vue', () => {
         expect(vulnService.getVulns).toHaveBeenCalledTimes(1)
         expect(wrapper.vm.vulns.length).toBe(2)
 
+        await wrapper.get('#vulnerabilities-tab').trigger('click')
+
         // Check if table rendered with correct number of rows (excluding header)
         const rows = wrapper.findAll('tbody tr')
         expect(rows.length).toBe(2)
         // verify connection names rendered in first column
         expect(rows[0].text()).toContain('Conn A')
         expect(rows[1].text()).toContain('Conn B')
+    })
+
+    it('switches between timeline and vulnerability list tabs', async () => {
+        vulnService.getVulns.mockResolvedValueOnce({ data: mockVulns })
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+
+        expect(wrapper.find('#timeline-panel').exists()).toBe(true)
+        expect(wrapper.find('#vulnerabilities-panel').exists()).toBe(false)
+
+        await wrapper.get('#vulnerabilities-tab').trigger('click')
+        expect(wrapper.find('#timeline-panel').exists()).toBe(false)
+        expect(wrapper.find('#vulnerabilities-panel').exists()).toBe(true)
+
+        await wrapper.get('#timeline-tab').trigger('click')
+        expect(wrapper.find('#timeline-panel').exists()).toBe(true)
+        expect(wrapper.find('#vulnerabilities-panel').exists()).toBe(false)
     })
 
     it('injects mock data when getVulns fails', async () => {
