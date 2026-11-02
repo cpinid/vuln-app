@@ -265,7 +265,7 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
     seen_vuln_ids = set()
     now = datetime.now(timezone.utc)
     batch_size = 5000
-
+    print(f"Sincronizando vulnerabilidades para conexión {conn_id} a las {now.isoformat()}")
     # 1. Diccionario en memoria para evitar consultas individuales
     all_vulns_in_db = (
         db.query(WazuhVulnerability).filter_by(connection_id=conn_id).all()
@@ -300,6 +300,7 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
     _update_last_seen(db, seen_vuln_ids, now, batch_size)
 
     _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
+    print(f"Sincronización de vulnerabilidades completada para conexión {conn_id}. Total procesadas: {count}")
     return count
 
 
