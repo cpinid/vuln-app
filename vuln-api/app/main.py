@@ -14,7 +14,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 # Importar routers
-from app.routers import authRouter, usersRouter, connectionsRouter, vulnsRouter
+from app.routers import authRouter, usersRouter, connectionsRouter, vulnsRouter, groupRouter
 import app.models
 from app.models import User
 
@@ -75,5 +75,6 @@ app.add_middleware(
 # Registrar rutas
 app.include_router(authRouter.router)
 app.include_router(usersRouter.router)
+app.include_router(groupRouter.router)
 app.include_router(connectionsRouter.router)
 app.include_router(vulnsRouter.router)

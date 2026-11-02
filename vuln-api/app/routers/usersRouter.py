@@ -1,4 +1,6 @@
 # app/routers/users.py
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -6,7 +8,7 @@ from app.db import get_db
 from app.models.userModel import User
 from app.schemas.userSchema import NewUserRequest, UserResponse, ExistingUserRequest
 from app.services.authService import get_current_user
-from app.services import usersService
+from app.services import usersService, groupService
 from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidToken, RoleCantDo, UserIsSame, InvalidPasswordError
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -51,6 +53,20 @@ def list_users(current_user: User = Depends(get_current_user), db: Session = Dep
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(err)
         )
+
+@router.get("/management/users_groups", response_model=dict[int, list[int]])
+def list_users_groups(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if current_user.role != "admin":
+        raise RoleCantDo("Solo un administrador puede ver los grupos de los usuarios")
+
+    try:
+        return groupService.get_all_users_groups(db)
+    except UserNotFoundError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err)
+        )
+
 #Se borra a un usuario, solo [Rol] puede borrar usuarios (se espera que admin)
 @router.delete("/management/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
