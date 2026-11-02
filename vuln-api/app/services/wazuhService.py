@@ -419,18 +419,18 @@ def fetch_all_groups(conn: WazuhConnection) -> list[RawWazuhGroup]:
 
 def process_wazuh_groups(db: Session, conn_id: int, new_groups: list[RawWazuhGroup]) -> int:
     existing_groups = db.query(WazuhGroup).filter_by(connection_id=conn_id).all()
-    group_lookup = {g.name: g for g in existing_groups}
+    group_lookup = {g.group_name: g for g in existing_groups}
     count = 0
     for group in new_groups:
         existing = group_lookup.get(group.name)
-        if existing and group.name == existing.name:
+        if existing and group.name == existing.group_name:
             existing.agent_count = group.count
             db.add(existing)
             group_lookup.pop(group.name)
         else:
             new_group = WazuhGroup(
                 connection_id=conn_id,
-                name=group.name,
+                group_name=group.name,
                 agent_count=group.count
             )
             db.add(new_group)
@@ -438,7 +438,7 @@ def process_wazuh_groups(db: Session, conn_id: int, new_groups: list[RawWazuhGro
     for name, group in group_lookup.items():
         group.deleted = True
         db.add(group)
-    db.flush()
+    db.commit()
     return count
 
 
@@ -489,7 +489,7 @@ def test_connection(indexer_url: str, wazuh_user: str, wazuh_password: str) -> b
 
 # Obtiene todas las conecciones que estan guardadas en la base de datos,
 # solo del wazuh y sus agentes, no las vulnerabilidades como tal
-def get_all_wazuh_connections_in_db(db: Session):
+def get_all_wazuh_connections_in_db(db: Session) -> list[WazuhConnection]:
     try:
         return db.query(WazuhConnection).all()
     except SQLAlchemyError as exc:

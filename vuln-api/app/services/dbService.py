@@ -5,7 +5,8 @@ from starlette import status
 
 from app.models import User
 from app.models.wazuhConnection import WazuhConnection
-from app.schemas.wazuhSchema import WazuhConnectionRequest 
+from app.models.wazuhGroupModel import WazuhGroup
+from app.schemas.wazuhSchema import WazuhConnectionRequest
 
 from app.services.cryptoService import encrypt
 
@@ -47,5 +48,11 @@ def delete_connection(conn_id: int, current_user: User, db: Session):
     if not conn:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conexión no encontrada")
     db.delete(conn)
+    db.commit()
+
+    groups = db.query(WazuhGroup).filter_by(connection_id=conn_id).all()
+    for group in groups:
+        group.deleted = True
+        db.add(group)
     db.commit()
     return {"message": "Conexión eliminada"}
