@@ -3,12 +3,20 @@ import { mount, flushPromises } from '@vue/test-utils'
 import ConfigUser from '@/presentation/views/ConfigUser.vue'
 import userService from '@/application/services/userService'
 import Swal from 'sweetalert2'
+import groupService from '@/application/services/groupService'
 
 vi.mock('@/application/services/userService', () => ({
     default: {
         getUsers: vi.fn(),
         createUser: vi.fn(),
-        deleteUser: vi.fn()
+        deleteUser: vi.fn(),
+        getUsersGroups: vi.fn()
+    }
+}))
+
+vi.mock('@/application/services/groupService', () => ({
+    default: {
+        getAll: vi.fn()
     }
 }))
 
@@ -23,10 +31,20 @@ describe('ConfigUser.vue', () => {
         { id: 1, username: 'admin' },
         { id: 2, username: 'analista' }
     ]
+    const mockGroups = {
+        1: { id: 1, name: "default", connection: "conn", agent_count: 10 },
+        2: { id: 2, name: "default", connection: "conn", agent_count: 5 }
+    }
+    const mockUsersGroups = {
+        1: [1],
+        2: [1, 2]
+    }
 
     beforeEach(() => {
         vi.clearAllMocks()
         userService.getUsers.mockResolvedValue({ data: mockUsers })
+        groupService.getAll.mockResolvedValue({ data: mockGroups })
+        userService.getUsersGroups.mockResolvedValue({ data: mockUsersGroups })
     })
 
     it('fetches and displays users on mount', async () => {
