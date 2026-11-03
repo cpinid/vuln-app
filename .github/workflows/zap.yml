@@ -1,0 +1,14 @@
+name: OWASP ZAP Scan
+
+on:
+  workflow_dispatch:
+
+jobs:
+  baseline:
+    name: ZAP Baseline scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: ZAP Scan
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ secrets.ZAP_TARGET_URL }}
