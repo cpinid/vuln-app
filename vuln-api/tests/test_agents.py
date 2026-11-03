@@ -7,7 +7,8 @@ import requests
 from app.core.exceptions import InvalidError, RoleCantDo
 from app.db import Base
 from app.main import app
-from app.models import WazuhAgent, WazuhConnection, WazuhGroup
+from app.models import WazuhAgent, WazuhConnection, WazuhGroup, WazuhVulnerability
+from app.models.userGroupsModel import UserGroups
 from app.models.agentModel import RawWazuhAgent, agent_groups
 from app.models.wazuhGroupModel import RawWazuhGroup
 from app.services import wazuhService
@@ -267,3 +268,53 @@ def test_sync_all_includes_agent_inventory(background, admin_client, db_session,
         results = result.json()
     assert results == [{"connection": conn.name, "synced": 0, "groups": 1, "agents": 1, "ok": True}]
     assert db_session.query(WazuhAgent).one().name == "host"
+
+
+def test_list_vulns_filtered_by_user_groups(client, db_session, connection_factory):
+    conn = connection_factory()
+    wazuhService.process_wazuh_groups(db_session, conn.id, [
+        RawWazuhGroup({"name": "linux", "count": 1}),
+        RawWazuhGroup({"name": "windows", "count": 1}),
+    ])
+    wazuhService.process_wazuh_agents(db_session, conn.id, [
+        RawWazuhAgent({"id": "001", "name": "host-linux", "group": ["linux"]}),
+        RawWazuhAgent({"id": "002", "name": "host-win", "group": ["windows"]}),
+    ])
+    vuln_linux = WazuhVulnerability(
+        connection_id=conn.id, agent_id="001", agent_name="host-linux", cve_id="CVE-2023-0001", status="ACTIVE"
+    )
+    vuln_win = WazuhVulnerability(
+        connection_id=conn.id, agent_id="002", agent_name="host-win", cve_id="CVE-2023-0002", status="ACTIVE"
+    )
+    db_session.add_all([vuln_linux, vuln_win])
+    db_session.commit()
+
+    # 1. Usuario normal sin grupos asignados: no ve ninguna vulnerabilidad
+    user_no_groups = SimpleNamespace(id=99, role="user")
+    app.dependency_overrides[get_current_user] = lambda: user_no_groups
+    res = client.get("/vulns")
+    assert res.status_code == 200
+    assert res.json() == []
+    assert res.headers.get("X-Total-Count") == "0"
+
+    # 2. Asignar al usuario el grupo 'linux'
+    linux_group = db_session.query(WazuhGroup).filter_by(group_name="linux").one()
+    db_session.add(UserGroups(user_id=user_no_groups.id, group_id=linux_group.id))
+    db_session.commit()
+
+    res = client.get("/vulns")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data) == 1
+    assert data[0]["agent_name"] == "host-linux"
+    assert data[0]["cve_id"] == "CVE-2023-0001"
+    assert data[0]["agent_groups"] == ["linux"]
+
+    # 3. Usuario administrador: ve todas
+    admin_user = SimpleNamespace(id=1, role="admin")
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    res_admin = client.get("/vulns")
+    assert res_admin.status_code == 200
+    assert len(res_admin.json()) == 2
+    app.dependency_overrides.pop(get_current_user, None)
+

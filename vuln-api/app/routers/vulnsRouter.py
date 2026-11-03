@@ -3,7 +3,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, exists
 from sqlalchemy.orm import Session, selectinload
 from app.core.dbFunctions import DwellDays, TotalAgeDays
 from app.core.exceptions import RoleCantDo
@@ -146,6 +146,53 @@ def sync_all_connections(
 def get_sync_status(current_user: User = Depends(get_current_user)):
     return sync_state
 
+
+def _build_search_filters(
+    connection_id: Optional[int] = None,
+    severity: Optional[str] = None,
+    status: Optional[str] = None,
+    cve_id: Optional[str] = None,
+    agent_name: Optional[str] = None,
+    first_seen_since: Optional[datetime] = None,
+    first_seen_until: Optional[datetime] = None,
+) -> list:
+    """Construye y consolida la lista de cláusulas WHERE para los filtros opcionales de búsqueda.
+    
+    Al acumular las expresiones en una lista y aplicarlas en un único bloque `.filter(*conditions)`,
+    se evita clonar el objeto Query en Python y se genera una consulta SQL más limpia y optimizable
+    por PostgreSQL en una sola sentencia AND (...).
+    """
+    filters = []
+    # Filtrar por conexión específica de Wazuh
+    if connection_id is not None:
+        filters.append(WazuhVulnerability.connection_id == connection_id)
+    # Filtrar por severidad (búsqueda insensible a mayúsculas/minúsculas)
+    if severity:
+        filters.append(WazuhVulnerability.severity.ilike(severity))
+    # Filtrar por estado exacto (ACTIVE, RESOLVED)
+    if status:
+        filters.append(WazuhVulnerability.status == status)
+    # Búsqueda parcial por identificador CVE (ej: '%CVE-2023%')
+    if cve_id:
+        filters.append(WazuhVulnerability.cve_id.ilike(f"%{cve_id}%"))
+    # Búsqueda parcial por nombre de agente (ej: '%servidor%')
+    if agent_name:
+        filters.append(WazuhVulnerability.agent_name.ilike(f"%{agent_name}%"))
+    # Rango de fechas: detectada a partir de cierta fecha/hora
+    if first_seen_since:
+        filters.append(WazuhVulnerability.first_seen >= first_seen_since)
+    # Rango de fechas: detectada antes de cierta fecha/hora
+    if first_seen_until:
+        filters.append(WazuhVulnerability.first_seen < first_seen_until)
+    return filters
+
+
+# =========================================================================================
+# ENDPOINT: Listar vulnerabilidades con filtros, paginación y control de acceso por grupos
+# =========================================================================================
+# Devuelve las vulnerabilidades detectadas con cálculo de días de permanencia (dwell time)
+# y antigüedad total (total age). Soporta paginación por offset/limit y devuelve la cantidad
+# total de resultados filtrados en el encabezado HTTP 'X-Total-Count'.
 @router.get("")
 def list_vulns(
     response: Response,
@@ -163,6 +210,8 @@ def list_vulns(
     current_user: User = Depends(get_current_user),
 ):
     print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
+    
+    # Consulta base: entidad de vulnerabilidad junto a los días de permanencia y antigüedad calculados en SQL
     query = db.query(
         WazuhVulnerability,
         DwellDays(
@@ -173,64 +222,81 @@ def list_vulns(
         ).label("total_age_days"),
     )
 
-    # Limitar las vulnerabilidades de usuarios normales a los grupos que tienen
-    # asignados. Se correlaciona por conexión y nombre porque WazuhVulnerability
-    # guarda el ID externo de Wazuh, mientras agents.id es un ID local.
+    # 1. Construir lista de filtros opcionales solicitados por el cliente (búsqueda y rangos)
+    conditions = _build_search_filters(
+        connection_id=connection_id,
+        severity=severity,
+        status=status,
+        cve_id=cve_id,
+        agent_name=agent_name,
+        first_seen_since=first_seen_since,
+        first_seen_until=first_seen_until,
+    )
+
+    # 2. Control de acceso pasivo (RBAC):
+    # Los administradores pueden ver todas las vulnerabilidades del sistema.
+    # Los usuarios normales sólo pueden ver vulnerabilidades de agentes que pertenezcan a los grupos asignados a su usuario.
     if current_user.role != "admin":
-        visible_vulnerability_ids = (
-            db.query(WazuhVulnerability.id)
-            .join(
-                WazuhAgent,
-                and_(
-                    WazuhAgent.connection_id == WazuhVulnerability.connection_id,
-                    WazuhAgent.name == WazuhVulnerability.agent_name,
-                ),
-            )
+        # Verificación rápida preliminar: si el usuario no tiene ningún grupo asignado,
+        # retornamos vacío de inmediato sin necesidad de consultar la tabla de vulnerabilidades.
+        user_has_groups = (
+            db.query(UserGroups.group_id)
+            .filter(UserGroups.user_id == current_user.id)
+            .first()
+        )
+        if not user_has_groups:
+            response.headers["X-Total-Count"] = "0"
+            response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+            return []
+
+        # Subconsulta EXISTS correlacionada:
+        # En PostgreSQL esto se ejecuta como un 'Semi-Join' de alto rendimiento.
+        # No consulta la tabla 'wazuh_vulnerabilities' dentro de la subconsulta,
+        # sino que enlaza los agentes de los grupos del usuario con la vulnerabilidad externa.
+        visible_agents_subquery = (
+            db.query(1)
+            .select_from(WazuhAgent)
             .join(agent_groups, agent_groups.c.agent_id == WazuhAgent.id)
             .join(WazuhGroup, WazuhGroup.id == agent_groups.c.group_id)
             .join(UserGroups, UserGroups.group_id == WazuhGroup.id)
             .filter(
+                WazuhAgent.connection_id == WazuhVulnerability.connection_id,
+                WazuhAgent.name == WazuhVulnerability.agent_name,
                 UserGroups.user_id == current_user.id,
                 WazuhGroup.deleted.is_(False),
             )
         )
-        query = query.filter(WazuhVulnerability.id.in_(visible_vulnerability_ids))
+        conditions.append(visible_agents_subquery.exists())
 
-    # Aplicar filtros de búsqueda
-    if connection_id:
-        query = query.filter(WazuhVulnerability.connection_id == connection_id)
-    if severity:
-        query = query.filter(WazuhVulnerability.severity.ilike(severity))
-    if status:
-        query = query.filter(WazuhVulnerability.status == status)
-    if cve_id:
-        query = query.filter(WazuhVulnerability.cve_id.ilike(f"%{cve_id}%"))
-    if agent_name:
-        query = query.filter(WazuhVulnerability.agent_name.ilike(f"%{agent_name}%"))
-    if first_seen_since:
-        query = query.filter(WazuhVulnerability.first_seen >= first_seen_since)
-    if first_seen_until:
-        query = query.filter(WazuhVulnerability.first_seen < first_seen_until)
-    # Calcular el total de elementos antes de paginar para informar al frontend
+    # 3. Aplicar todas las condiciones acumuladas en un único bloque WHERE
+    if conditions:
+        query = query.filter(*conditions)
+
+    # 4. Conteo total de coincidencias (requerido para calcular el paginador en el frontend)
     total_count = query.count()
     response.headers["X-Total-Count"] = str(total_count)
     response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
 
-    # El historial solo se carga si el cliente lo pide, y cuando lo pide se
-    # precarga con selectinload (1 query extra) en vez de N+1 lazy loads.
+    # 5. Carga ansiosa (eager loading) del historial:
+    # Solo si el cliente lo solicita explícitamente se precarga mediante 'selectinload'
+    # para evitar consultas N+1 sobre la tabla de historial.
     if include_history:
         query = query.options(selectinload(WazuhVulnerability.history))
 
-    # Orden estable: sin ORDER BY la paginación por offset es impredecible
-    # (filas que se repiten o desaparecen entre páginas).
+    # 6. Ordenamiento determinista:
+    # Ordenar por fecha de última detección descendente y desempate por ID para asegurar
+    # que la paginación por offset no duplique ni omita registros entre páginas.
     query = query.order_by(
         WazuhVulnerability.last_seen.desc(),
         WazuhVulnerability.id.desc(),
     )
 
-    # Aplicar paginación a nivel de base de datos
+    # 7. Aplicar ventana de paginación en base de datos (OFFSET y LIMIT)
     results = query.offset(skip).limit(limit).all()
 
+    # 8. Enriquecimiento de grupos de agente para el lote de resultados paginados:
+    # Agrupa los agentes únicos de la página actual y consulta sus grupos en una sola llamada,
+    # evitando múltiples consultas por fila.
     agent_names_by_connection = {}
     for vulnerability, _, _ in results:
         if vulnerability.agent_name:
