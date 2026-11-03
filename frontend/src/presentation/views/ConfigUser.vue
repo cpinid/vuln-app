@@ -17,13 +17,22 @@
     </div>
 
     <div class="config-grid mt-4">
-
       <div class="card" style="padding: 0;">
         <div class="table-wrapper">
           <div v-if="loadingUsers && !isSilentLoading" class="empty-state" style="padding: 3rem;">
-            <svg class="spin" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
+            <svg class="spin" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;">
+              <line x1="12" y1="2" x2="12" y2="6"></line>
+              <line x1="12" y1="18" x2="12" y2="22"></line>
+              <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
+              <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
+              <line x1="2" y1="12" x2="6" y2="12"></line>
+              <line x1="18" y1="12" x2="22" y2="12"></line>
+              <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
+              <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
+            </svg>
             <p>Cargando usuarios...</p>
           </div>
+
           <table v-else-if="users.length > 0" aria-label="Lista de usuarios">
             <thead>
               <tr>
@@ -44,24 +53,38 @@
                   </span>
                 </td>
                 <td>
-                  <span v-for="group in usersGroups[user.id]" class="group">
-                    {{ allGroups[group].connection }}:{{ allGroups[group].name }}
-                    <span class="group-agent-count">{{ allGroups[group].agent_count }}</span>
+                  <span v-for="groupId in usersGroups[user.id]" :key="groupId" class="group">
+                    {{ allGroups[groupId]?.connection }}:{{ allGroups[groupId]?.name }}
+                    <span class="group-agent-count">{{ allGroups[groupId]?.agent_count }}</span>
                   </span>
                 </td>
                 <td style="text-align: right;">
                   <button class="btn-icon" @click="openEditModal(user)" title="Editar">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 20h9"></path>
+                      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+                    </svg>
                   </button>
                   <button class="btn-icon btn-icon-danger" @click="deleteUserAdmin(user.id)" title="Eliminar">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                      <line x1="10" y1="11" x2="10" y2="17"></line>
+                      <line x1="14" y1="11" x2="14" y2="17"></line>
+                    </svg>
                   </button>
                 </td>
               </tr>
             </tbody>
           </table>
+
           <div v-else class="empty-state" style="padding: 4rem 2rem;">
-            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 1rem;">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="8.5" cy="7" r="4"></circle>
+              <line x1="20" y1="8" x2="20" y2="14"></line>
+              <line x1="23" y1="11" x2="17" y2="11"></line>
+            </svg>
             <p style="color: var(--text-main); font-weight: 500; font-size: 1.1rem; margin-bottom: 0.5rem;">Cero usuarios</p>
             <p style="color: var(--text-muted); font-size: 0.9rem;">Agrega un usuario para visualizarlo aquí.</p>
           </div>
@@ -81,7 +104,10 @@
           <div class="form-group">
             <label class="form-label" for="new-user-username">Nombre de usuario</label>
             <div class="input-icon">
-              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
               <input id="new-user-username" type="text" v-model="newUser.username" class="form-input" required placeholder="Ej: analista_soc">
             </div>
           </div>
@@ -89,7 +115,10 @@
           <div class="form-group">
             <label class="form-label" for="new-user-password">Contraseña inicial</label>
             <div class="input-icon">
-              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
               <input id="new-user-password" type="password" v-model="newUser.password" class="form-input" required placeholder="••••••••">
             </div>
           </div>
@@ -102,15 +131,63 @@
             </select>
           </div>
 
+          <!-- Grupos para nuevo usuario -->
+          <div class="form-group">
+            <div class="groups-header">
+              <label class="form-label">Grupos</label>
+              <span class="groups-counter">{{ newUserGroups.length }} seleccionados</span>
+            </div>
+
+            <p class="groups-description">Selecciona los grupos a los que tendrá acceso este usuario.</p>
+
+            <div class="groups-container">
+              <button
+                v-for="group in allGroups"
+                :key="group.id"
+                type="button"
+                class="group-chip"
+                :class="{ 'group-chip-selected': newUserGroups.includes(group.id) }"
+                :aria-pressed="newUserGroups.includes(group.id)"
+                @click="handleNewUserGroupClick(group)"
+              >
+                <span class="group-status">
+                  <svg v-if="newUserGroups.includes(group.id)" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span v-else class="group-status-empty"></span>
+                </span>
+
+                <span class="group-name">
+                  <span class="group-connection">{{ group.connection }}:</span>{{ group.name }}
+                </span>
+
+                <span class="group-agent-count">{{ group.agent_count }}</span>
+              </button>
+            </div>
+          </div>
+
           <div v-if="error" class="alert alert-danger fade-in">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
             {{ error }}
           </div>
 
           <div class="modal-actions" style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 1rem;">
             <button type="button" class="btn btn-outline" @click="closeModal">Cancelar</button>
             <button type="submit" class="btn btn-primary" :disabled="loading">
-              <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
+              <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="2" x2="12" y2="6"></line>
+                <line x1="12" y1="18" x2="12" y2="22"></line>
+                <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
+                <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
+                <line x1="2" y1="12" x2="6" y2="12"></line>
+                <line x1="18" y1="12" x2="22" y2="12"></line>
+                <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
+                <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
+              </svg>
               <span v-else>Crear Usuario</span>
             </button>
           </div>
@@ -130,7 +207,10 @@
           <div class="form-group">
             <label class="form-label" for="edit-user-username">Nombre de usuario</label>
             <div class="input-icon">
-              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
               <input id="edit-user-username" type="text" v-model="editUser.username" class="form-input" required placeholder="Ej: analista_soc">
             </div>
           </div>
@@ -143,25 +223,63 @@
             </select>
           </div>
 
+          <!-- Grupos para edición de usuario -->
           <div class="form-group">
-            <label class="form-label" for="edit-user-groups">Grupos</label>
-            <div>
-              <span v-for="group in allGroups" class="group listed-group" :class="[addedGroups.findIndex((a => a == group.id)) == -1 ? 'unused-group' : 'used-group']" @click="handleGroupClick(group)">
-                {{ group.connection }}:{{ group.name }}
+            <div class="groups-header">
+              <label class="form-label">Grupos</label>
+              <span class="groups-counter">{{ addedGroups.length }} seleccionados</span>
+            </div>
+
+            <p class="groups-description">Selecciona los grupos a los que tendrá acceso este usuario.</p>
+
+            <div class="groups-container">
+              <button
+                v-for="group in allGroups"
+                :key="group.id"
+                type="button"
+                class="group-chip"
+                :class="{ 'group-chip-selected': addedGroups.includes(group.id) }"
+                :aria-pressed="addedGroups.includes(group.id)"
+                @click="handleGroupClick(group)"
+              >
+                <span class="group-status">
+                  <svg v-if="addedGroups.includes(group.id)" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                  </svg>
+                  <span v-else class="group-status-empty"></span>
+                </span>
+
+                <span class="group-name">
+                  <span class="group-connection">{{ group.connection }}:</span>{{ group.name }}
+                </span>
+
                 <span class="group-agent-count">{{ group.agent_count }}</span>
-              </span>
+              </button>
             </div>
           </div>
 
           <div v-if="error" class="alert alert-danger fade-in">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
             {{ error }}
           </div>
 
           <div class="modal-actions" style="margin-top: 1.5rem; display: flex; justify-content: flex-end; gap: 1rem;">
             <button type="button" class="btn btn-outline" @click="closeModal">Cancelar</button>
             <button type="submit" class="btn btn-primary" :disabled="loading">
-              <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
+              <svg v-if="loading" class="spin" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="2" x2="12" y2="6"></line>
+                <line x1="12" y1="18" x2="12" y2="22"></line>
+                <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
+                <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
+                <line x1="2" y1="12" x2="6" y2="12"></line>
+                <line x1="18" y1="12" x2="22" y2="12"></line>
+                <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
+                <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
+              </svg>
               <span v-else>Guardar</span>
             </button>
           </div>
@@ -175,11 +293,12 @@
 import { ref, onMounted } from 'vue'
 import userService from '../../application/services/userService'
 import Swal from 'sweetalert2'
-import groupService from '../../application/services/groupService';
+import groupService from '../../application/services/groupService'
 
 const users = ref([])
 const allGroups = ref({})
 const addedGroups = ref([])
+const newUserGroups = ref([])
 const usersGroups = ref({})
 const loadingUsers = ref(false)
 const isSilentLoading = ref(false)
@@ -204,6 +323,7 @@ const fetchUsers = async (silent = false) => {
   isSilentLoading.value = silent
   loadingUsers.value = true
   usersError.value = ''
+
   try {
     const res = await userService.getUsers()
 
@@ -220,7 +340,6 @@ const fetchUsers = async (silent = false) => {
     const res3 = await userService.getUsersGroups()
     usersGroups.value = res3.data
   } catch (err) {
-    // Texto exacto esperado por ConfigUser.spec.js:54
     usersError.value = 'No se pudieron cargar los administradores.'
   } finally {
     loadingUsers.value = false
@@ -230,6 +349,7 @@ const fetchUsers = async (silent = false) => {
 
 const openAddModal = () => {
   newUser.value = { username: '', password: '', role: 'user' }
+  newUserGroups.value = []
   error.value = ''
   showAddModal.value = true
 }
@@ -238,17 +358,19 @@ const closeModal = () => {
   showAddModal.value = false
   error.value = ''
   newUser.value = { username: '', password: '', role: 'user' }
+  newUserGroups.value = []
 
   showEditModal.value = false
   editUser.value = {}
   editUserGroups.value = []
+  addedGroups.value = []
 }
 
 const handleAddUser = async () => {
   error.value = ''
   loading.value = true
 
-  if(!newUser.value.username || !newUser.value.password) {
+  if (!newUser.value.username || !newUser.value.password) {
     error.value = 'El nombre de usuario y la contraseña no pueden estar vacíos.'
     loading.value = false
     return
@@ -258,7 +380,8 @@ const handleAddUser = async () => {
     const payload = {
       username: newUser.value.username.trim(),
       password: newUser.value.password.trim(),
-      role: newUser.value.role
+      role: newUser.value.role,
+      groups: newUserGroups.value
     }
 
     await userService.createUser(payload)
@@ -287,42 +410,57 @@ const handleAddUser = async () => {
   }
 }
 
+const handleNewUserGroupClick = (group) => {
+  const index = newUserGroups.value.findIndex(id => id == group.id)
+
+  if (index !== -1) {
+    newUserGroups.value.splice(index, 1)
+  } else {
+    newUserGroups.value.push(group.id)
+  }
+}
+
 const handleGroupClick = (group) => {
-  console.log(group.id)
-  const index = addedGroups.value.findIndex((a => a == group.id))
-  if (index != -1)
+  const index = addedGroups.value.findIndex(id => id == group.id)
+
+  if (index !== -1) {
     addedGroups.value.splice(index, 1)
-  else
+  } else {
     addedGroups.value.push(group.id)
+  }
 }
 
 const openEditModal = (user) => {
   showEditModal.value = true
+  error.value = ''
+
   editUser.value = {
     id: user.id,
     username: user.username,
     role: user.role
   }
 
-  var temp = []
-  if (usersGroups.value[user.id])
-    usersGroups.value[user.id].forEach(group => {
-      temp.push(`${allGroups.value[group].connection}:${allGroups.value[group].name}`)
-    });
-  editUserGroups.value = temp
-
   addedGroups.value = usersGroups.value[user.id]
-  if (addedGroups.value == undefined)
-    addedGroups.value = []
+    ? [...usersGroups.value[user.id]]
+    : []
+
+  editUserGroups.value = addedGroups.value.map(groupId => {
+    const group = allGroups.value[groupId]
+    return group ? `${group.connection}:${group.name}` : ''
+  }).filter(Boolean)
 }
 
 const handleEditUser = async () => {
+  error.value = ''
+  loading.value = true
+
   try {
     const payload = {
       username: editUser.value.username,
       role: editUser.value.role,
       groups: addedGroups.value
     }
+
     await userService.updateUserByAdmin(editUser.value.id, payload)
 
     closeModal()
@@ -363,10 +501,11 @@ const deleteUserAdmin = async (id) => {
     color: 'var(--text-main)'
   })
 
-  if(result.isConfirmed) {
+  if (result.isConfirmed) {
     try {
       await userService.deleteUser(id)
       await fetchUsers(true)
+
       Swal.fire({
         title: '¡Eliminado!',
         text: 'El usuario ha sido eliminado.',
@@ -399,6 +538,7 @@ defineExpose({
   usersError,
   loadingUsers,
   newUser,
+  newUserGroups,
   error,
   loading,
   fetchUsers,
@@ -419,52 +559,30 @@ defineExpose({
 .input-icon .form-input { padding-left: 3rem; }
 
 /* Estilos para los Badges (Etiquetas de Rol) */
-.badge {
-  padding: 0.25rem 0.6rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  display: inline-block;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.badge-primary {
-  background-color: var(--primary-glow, rgba(59, 130, 246, 0.1));
-  color: var(--primary, #3b82f6);
-  border: 1px solid rgba(59, 130, 246, 0.2);
-}
-.badge-secondary {
-  background-color: rgba(107, 114, 128, 0.1);
-  color: var(--text-muted, #6b7280);
-  border: 1px solid rgba(107, 114, 128, 0.2);
-}
+.badge { padding: 0.25rem 0.6rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; display: inline-block; text-transform: uppercase; letter-spacing: 0.5px; }
+.badge-primary { background-color: var(--primary-glow, rgba(59, 130, 246, 0.1)); color: var(--primary, #3b82f6); border: 1px solid rgba(59, 130, 246, 0.2); }
+.badge-secondary { background-color: rgba(107, 114, 128, 0.1); color: var(--text-muted, #6b7280); border: 1px solid rgba(107, 114, 128, 0.2); }
 
-.group {
-  padding: 0.25rem 0.25rem;
-  margin-right: 0.2rem;
-  border-radius: 9999px;
-  background-color: #bdd2ff;
-  border: 1px solid #2d74e6;
-  line-height: 2.1rem;
-}
-.group-agent-count {
-  padding: 0.1rem 0.1rem;
-  margin-left: 0.2rem;
-  border-radius: 9999px;
-  background-color: #d3d3d3;
-  border: 1px solid #8b8b8b;
-}
-.listed-group {
-  cursor: pointer;
-}
-.unused-group {
-  background-color: #d3d3d3;
-  border: 1px solid #777777;
-}
-.used-group {
-  background-color: #c2ffcf;
-  border: 1px solid #30963d;
-}
+/* Grupos mostrados en la tabla */
+.group { padding: 0.25rem 0.25rem; margin-right: 0.2rem; border-radius: 9999px; background-color: #bdd2ff; border: 1px solid #2d74e6; line-height: 2.1rem; }
+.group-agent-count { min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--bg-hover); border: 1px solid var(--border); color: var(--text-muted); font-size: 0.72rem; font-weight: 600; line-height: 1; }
+
+/* Selector de grupos */
+.groups-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem; }
+.groups-header .form-label { margin-bottom: 0; }
+.groups-counter { font-size: 0.75rem; font-weight: 600; color: var(--primary); background: var(--primary-glow); padding: 0.3rem 0.65rem; border-radius: 999px; }
+.groups-description { font-size: 0.82rem; color: var(--text-muted); margin: 0 0 0.9rem; }
+.groups-container { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; padding: 0.85rem; background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow-y: auto; }
+.group-chip { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.7rem; border-radius: 8px; background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-main); font-family: inherit; font-size: 0.85rem; font-weight: 500; cursor: pointer; transition: all 0.18s ease; }
+.group-chip:hover { border-color: var(--primary); background: var(--primary-glow); transform: translateY(-1px); }
+.group-chip-selected { background: rgba(34, 197, 94, 0.09); border-color: rgba(34, 197, 94, 0.55); color: var(--text-main); }
+.group-chip-selected:hover { background: rgba(34, 197, 94, 0.15); border-color: #22c55e; }
+.group-status { width: 17px; height: 17px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #16a34a; }
+.group-status-empty { width: 13px; height: 13px; border: 1.5px solid var(--text-muted); border-radius: 50%; }
+.group-name { white-space: nowrap; }
+.group-connection { color: var(--text-muted); font-weight: 400; }
+.group-chip-selected .group-agent-count { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.25); color: #15803d; }
+.group-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .alert { padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.5rem; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }
 .alert-danger { color: var(--danger); background-color: var(--danger-bg); border: 1px solid rgba(239, 68, 68, 0.3); }
