@@ -234,7 +234,7 @@ def test_get_me_is_active_false_after_deactivation(client, db_session):
 
 def test_create_user(client, db_session):
     _create_user(db_session)
-    res = client.post("/users/management/users", json={"username": "nuevo", "password": "pass123", "role": "admin"},
+    res = client.post("/users/management/users", json={"username": "nuevo", "password": "pass123", "role": "admin", "groups": []},
                       headers=_get_headers(client))
     assert res.status_code == 201
 
@@ -242,8 +242,8 @@ def test_create_user(client, db_session):
 def test_create_user_duplicate(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
-    client.post("/users/management/users", json={"username": "dup", "password": "x", "role": "user"}, headers=headers)
-    res = client.post("/users/management/users", json={"username": "dup", "password": "y", "role": "user"}, headers=headers)
+    client.post("/users/management/users", json={"username": "dup", "password": "x", "role": "user", "groups": []}, headers=headers)
+    res = client.post("/users/management/users", json={"username": "dup", "password": "y", "role": "user", "groups": []}, headers=headers)
     assert res.status_code == 400
 
 
@@ -261,7 +261,7 @@ def test_list_users(client, db_session):
 def test_delete_user(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
-    client.post("/users/management/users", json={"username": "todelete", "password": "x", "role": "user"}, headers=headers)
+    client.post("/users/management/users", json={"username": "todelete", "password": "x", "role": "user", "groups": []}, headers=headers)
     users = client.get("/users/management/users", headers=headers).json()
     target_id = next(u["id"] for u in users if u["username"] == "todelete")
     assert client.delete(f"/users/management/users/{target_id}", headers=headers).status_code == 204
