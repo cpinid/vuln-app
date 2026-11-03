@@ -17,7 +17,7 @@ from app.core.exceptions import DatabaseError, RoleCantDo
 #Intenta hacer commit, pero si ocurre algun error hace rollback
 def guardar_conexion_db(request: WazuhConnectionRequest, current_user: User, db: Session):
     if current_user.role != "admin":
-        raise RoleCantDo(f"Solo un administrador puede crear una conexión de Wazuh")
+        raise RoleCantDo("Solo un administrador puede crear una conexión de Wazuh")
 
     conn = WazuhConnection(
         name=request.name,
@@ -42,7 +42,7 @@ def guardar_conexion_db(request: WazuhConnectionRequest, current_user: User, db:
 
 def delete_connection(conn_id: int, current_user: User, db: Session):
     if current_user.role != "admin":
-        raise RoleCantDo(f"Solo un administrador puede eliminar una conexión de Wazuh")
+        raise RoleCantDo("Solo un administrador puede eliminar una conexión de Wazuh")
 
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:

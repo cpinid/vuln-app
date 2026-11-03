@@ -95,7 +95,7 @@ def sync_all_connections(
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role != "admin":
-        raise RoleCantDo(f"Solo un administrador puede sincronizar las vulnerabilidades")
+        raise RoleCantDo("Solo un administrador puede sincronizar las vulnerabilidades")
 
     # Modo asíncrono: responde 202 al instante y evita el 504 de nginx.
     if background:

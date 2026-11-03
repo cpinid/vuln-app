@@ -18,7 +18,9 @@ from app.core.exceptions import InvalidToken, InvalidPasswordError, InvalidNewPa
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse,
+             responses={status.HTTP_401_UNAUTHORIZED: {"description": "Token inválido"},
+                        status.HTTP_400_BAD_REQUEST: {"description": "Usuario no encontrado o contraseña incorrecta"}})
 @limiter.limit("5/minute") 
 #Login comun y corriente, genera el jwt usado para recoger la id del usuario
 def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
@@ -39,7 +41,9 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
         )
 
 #Se llega a este post solo 1 vez, para cambiar la contraseña cuando el usuario tiene la cuenta inactiva y es su primera vez logeandose
-@router.post("/change-password", response_model=UserResponse)
+@router.post("/change-password", response_model=UserResponse,
+             responses={status.HTTP_400_BAD_REQUEST: {"description": "Las contraseñas son iguales, no coinciden o no cumplen la política"},
+                        status.HTTP_403_FORBIDDEN: {"description": "La cuenta ya fue activada"}})
 def change_password(request: ChangePasswordRequest, current_user: Annotated[User, Depends(get_current_user)], db: Session = Depends(get_db)):
     if(request.old_password == request.new_password):
         raise HTTPException(

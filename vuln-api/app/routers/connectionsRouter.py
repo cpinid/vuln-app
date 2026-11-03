@@ -84,7 +84,7 @@ def update_connection(
     db: Session = Depends(get_db),
 ):
     if current_user.role != "admin":
-        raise RoleCantDo(f"Solo un administrador puede modificar una conexión de Wazuh")
+        raise RoleCantDo("Solo un administrador puede modificar una conexión de Wazuh")
 
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
@@ -120,7 +120,7 @@ def test_wazuh_connection(
     db: Session = Depends(get_db),
 ):
     if current_user.role != "admin":
-        raise RoleCantDo(f"Solo un administrador puede probar una conexión de Wazuh")
+        raise RoleCantDo("Solo un administrador puede probar una conexión de Wazuh")
 
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
@@ -138,14 +138,15 @@ def test_wazuh_connection(
 #Revisar
 @router.post("/{conn_id}/sync",
             responses={status.HTTP_404_NOT_FOUND: {"description": "Conexión no encontrada"},
-                       status.HTTP_400_BAD_REQUEST: {"description": "La conexión está inactiva"}})
+                       status.HTTP_400_BAD_REQUEST: {"description": "La conexión está inactiva"},
+                       status.HTTP_502_BAD_GATEWAY: {"description": "No se pudo sincronizar con Wazuh"}})
 def sync_connection(
     conn_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role != "admin":
-        raise RoleCantDo(f"Solo un administrador puede sincronizar una conexión de Wazuh")
+        raise RoleCantDo("Solo un administrador puede sincronizar una conexión de Wazuh")
 
     conn = db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).first()
     if not conn:
