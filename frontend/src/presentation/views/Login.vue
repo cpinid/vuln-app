@@ -65,7 +65,7 @@ const decodeJwtPayload = (token) => {
     const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
     const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
     return JSON.parse(atob(padded))
-  } catch (e) {
+  } catch {
     return {}
   }
 }
@@ -91,8 +91,6 @@ const handleLogin = async () => {
     const userMeRes = await userService.getUserMe()
     const user = userMeRes.data
 
-    // mostrar el valor de is_default_password para verificar
-    console.log('Is default password:', user.is_default_password) // Debug log
     if (user.is_default_password) {
       sessionStorage.setItem(
         'force_password_message',

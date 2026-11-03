@@ -79,8 +79,6 @@ def delete_user(user_id: int, db: Session, current_user: User):
 
 # Permite al usuario modificar su propio nombre y contraseña
 def modify_self_user(request: ModifySelfRequest, db: Session, current_user: User):
-    if current_user.role == "admin" and current_user.id != current_user.id:
-        raise RoleCantDo("No tienes permisos para modificar este usuario")
     if request.role is not None and current_user.role != "admin":
         raise RoleCantDo("Solo un administrador puede modificar roles")
     

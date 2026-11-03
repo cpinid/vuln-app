@@ -16,7 +16,7 @@ export default function useDashboardSync({ fetchVulns, currentPage, syncing, syn
       try {
         const { data } = await vulnService.getSyncStatus()
         syncProgress.value = data || { running: false }
-      } catch (e) {
+      } catch {
         syncProgress.value = { running: false }
       }
       if (!syncProgress.value.running) {
@@ -47,7 +47,7 @@ export default function useDashboardSync({ fetchVulns, currentPage, syncing, syn
     try {
       await vulnService.syncVulns()
       await attachToRunningSync()
-    } catch (err) {
+    } catch {
       error.value = 'Error durante la sincronización con Wazuh. Verifica tu configuración en Admin Wazuh.'
       stopSyncPolling()
       syncing.value = false
@@ -58,11 +58,12 @@ export default function useDashboardSync({ fetchVulns, currentPage, syncing, syn
     try {
       const { data } = await vulnService.getSyncStatus()
       syncProgress.value = data || { running: false }
-      if (data && data.running) {
+      if (data?.running) {
         await attachToRunningSync()
       }
-    } catch (e) {
-      // ignorar fallo
+    } catch {
+      // Si el backend no responde se asume que no hay sincronización en curso.
+      syncProgress.value = { running: false }
     }
   }
 

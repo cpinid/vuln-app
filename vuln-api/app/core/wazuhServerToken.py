@@ -1,15 +1,16 @@
 import os
 
 from time import time
-#from typing import Any
 
-# from jose import jwt, JWTError
 WAZUH_TOKEN_TTL = int(os.getenv("WAZUH_TOKEN_TTL", "300"))
 
+
 class WazuhServerToken:
-    #token: str
-    #claims: dict[str, Any]
-    #expires: int
+    """Token de sesión del API de Wazuh (puerto 55000).
+
+    Es una credencial opaca: la emite y la valida Wazuh. No se decodifica
+    localmente porque su firma solo la puede verificar Wazuh.
+    """
 
     def __init__(self, token: str):
         self.token = token

@@ -198,7 +198,7 @@ export default function useDashboardState() {
       const headerTotal = res.headers?.['x-total-count']
       totalVulns.value = headerTotal ? Number.parseInt(headerTotal, 10) : 0
       updateFilterOptions()
-    } catch (err) {
+    } catch {
       // Si la API falla, inyecta mock data sin mostrar error si hay fallback
       vulns.value = []
       error.value = ''
@@ -211,7 +211,7 @@ export default function useDashboardState() {
     try {
       const res = await wazuhService.getConnections()
       connections.value = res?.data || []
-    } catch (err) {
+    } catch {
       connections.value = []
     }
   }
