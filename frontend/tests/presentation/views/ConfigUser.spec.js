@@ -104,7 +104,8 @@ describe('ConfigUser.vue', () => {
         expect(userService.createUser).toHaveBeenCalledWith({
             username: 'new_user',
             password: 'SuperSecret123',
-            role: 'user'
+            role: 'user',
+            groups: []
         })
         expect(wrapper.vm.showAddModal).toBe(false)
         expect(userService.getUsers).toHaveBeenCalledTimes(2) // 1 initial, 1 after add

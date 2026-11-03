@@ -51,6 +51,12 @@ def create_user(request: NewUserRequest, db: Session, current_user: User):
             is_default_password=True,
         )
         db.add(new_user)
+        db.flush()
+        
+        if request.groups:
+            groupService.set_user_groups(new_user.id, request.groups, db)
+
+
         db.commit()
         db.refresh(new_user)
         return new_user
@@ -73,6 +79,11 @@ def delete_user(user_id: int, db: Session, current_user: User):
 
 # Permite al usuario modificar su propio nombre y contraseña
 def modify_self_user(request: ModifySelfRequest, db: Session, current_user: User):
+    if current_user.role == "admin" and current_user.id != current_user.id:
+        raise RoleCantDo("No tienes permisos para modificar este usuario")
+    if request.role is not None and current_user.role != "admin":
+        raise RoleCantDo("Solo un administrador puede modificar roles")
+    
     user_id = current_user.id
     user = find_user_by_filter("id", db, user_id)
 

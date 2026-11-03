@@ -19,6 +19,7 @@ class NewUserRequest(BaseModel):
     username: str
     password: str
     role: str
+    groups: list[int]
 
 
 class ChangePasswordRequest(BaseModel):

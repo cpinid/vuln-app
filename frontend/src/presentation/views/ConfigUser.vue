@@ -53,10 +53,15 @@
                   </span>
                 </td>
                 <td>
-                  <span v-for="groupId in usersGroups[user.id]" :key="groupId" class="group">
-                    {{ allGroups[groupId]?.connection }}:{{ allGroups[groupId]?.name }}
-                    <span class="group-agent-count">{{ allGroups[groupId]?.agent_count }}</span>
-                  </span>
+                  <div v-if="usersGroups[user.id]?.length" class="user-groups-list">
+                    <span v-for="groupId in usersGroups[user.id]" :key="groupId" class="group-tag">
+                      <span class="group-tag-connection">{{ allGroups[groupId]?.connection }}</span>
+                      <span class="group-tag-separator">/</span>
+                      <span class="group-tag-name">{{ allGroups[groupId]?.name }}</span>
+                      <span class="group-agent-count" :title="`${allGroups[groupId]?.agent_count ?? 0} agentes`">{{ allGroups[groupId]?.agent_count ?? 0 }}</span>
+                    </span>
+                  </div>
+                  <span v-else class="no-groups">Sin grupos asignados</span>
                 </td>
                 <td style="text-align: right;">
                   <button class="btn-icon" @click="openEditModal(user)" title="Editar">
@@ -158,10 +163,12 @@
                 </span>
 
                 <span class="group-name">
-                  <span class="group-connection">{{ group.connection }}:</span>{{ group.name }}
+                  <span class="group-connection">{{ group.connection }}</span>
+                  <span class="group-name-separator">/</span>
+                  <span class="group-name-value">{{ group.name }}</span>
                 </span>
 
-                <span class="group-agent-count">{{ group.agent_count }}</span>
+                <span class="group-agent-count" :title="`${group.agent_count ?? 0} agentes`">{{ group.agent_count ?? 0 }}</span>
               </button>
             </div>
           </div>
@@ -250,10 +257,12 @@
                 </span>
 
                 <span class="group-name">
-                  <span class="group-connection">{{ group.connection }}:</span>{{ group.name }}
+                  <span class="group-connection">{{ group.connection }}</span>
+                  <span class="group-name-separator">/</span>
+                  <span class="group-name-value">{{ group.name }}</span>
                 </span>
 
-                <span class="group-agent-count">{{ group.agent_count }}</span>
+                <span class="group-agent-count" :title="`${group.agent_count ?? 0} agentes`">{{ group.agent_count ?? 0 }}</span>
               </button>
             </div>
           </div>
@@ -558,29 +567,36 @@ defineExpose({
 .input-icon .icon { position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
 .input-icon .form-input { padding-left: 3rem; }
 
-/* Estilos para los Badges (Etiquetas de Rol) */
+/* Estilos para los Badges de roles */
 .badge { padding: 0.25rem 0.6rem; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; display: inline-block; text-transform: uppercase; letter-spacing: 0.5px; }
 .badge-primary { background-color: var(--primary-glow, rgba(59, 130, 246, 0.1)); color: var(--primary, #3b82f6); border: 1px solid rgba(59, 130, 246, 0.2); }
 .badge-secondary { background-color: rgba(107, 114, 128, 0.1); color: var(--text-muted, #6b7280); border: 1px solid rgba(107, 114, 128, 0.2); }
 
-/* Grupos mostrados en la tabla */
-.group { padding: 0.25rem 0.25rem; margin-right: 0.2rem; border-radius: 9999px; background-color: #bdd2ff; border: 1px solid #2d74e6; line-height: 2.1rem; }
-.group-agent-count { min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--bg-hover); border: 1px solid var(--border); color: var(--text-muted); font-size: 0.72rem; font-weight: 600; line-height: 1; }
+/* Grupos asignados en la tabla */
+.user-groups-list { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.group-tag { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; padding: 0.3rem 0.45rem 0.3rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-hover); color: var(--text-main); font-size: 0.76rem; line-height: 1.2; }
+.group-tag-connection { color: var(--primary); font-weight: 600; }
+.group-tag-separator, .group-name-separator { color: var(--text-muted); }
+.group-tag-name { font-weight: 500; overflow-wrap: anywhere; }
+.no-groups { color: var(--text-muted); font-size: 0.8rem; font-style: italic; }
+.group-agent-count { min-width: 22px; height: 22px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 6px; background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-muted); font-size: 0.7rem; font-weight: 700; line-height: 1; }
 
 /* Selector de grupos */
 .groups-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.4rem; }
 .groups-header .form-label { margin-bottom: 0; }
-.groups-counter { font-size: 0.75rem; font-weight: 600; color: var(--primary); background: var(--primary-glow); padding: 0.3rem 0.65rem; border-radius: 999px; }
+.groups-counter { font-size: 0.75rem; font-weight: 700; color: var(--primary); background: var(--primary-glow); border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent); padding: 0.3rem 0.7rem; border-radius: 999px; }
 .groups-description { font-size: 0.82rem; color: var(--text-muted); margin: 0 0 0.9rem; }
-.groups-container { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; padding: 0.85rem; background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow-y: auto; }
-.group-chip { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.7rem; border-radius: 8px; background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-main); font-family: inherit; font-size: 0.85rem; font-weight: 500; cursor: pointer; transition: all 0.18s ease; }
+.groups-container { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem; padding: 0.9rem; background: var(--bg-hover); border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 240px; overflow-y: auto; scrollbar-width: thin; }
+.group-chip { display: inline-flex; align-items: center; gap: 0.55rem; min-height: 39px; max-width: 100%; padding: 0.45rem 0.65rem; border-radius: 9px; background: var(--bg-panel); border: 1px solid var(--border); color: var(--text-main); font-family: inherit; font-size: 0.82rem; font-weight: 500; cursor: pointer; transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease; }
 .group-chip:hover { border-color: var(--primary); background: var(--primary-glow); transform: translateY(-1px); }
-.group-chip-selected { background: rgba(34, 197, 94, 0.09); border-color: rgba(34, 197, 94, 0.55); color: var(--text-main); }
-.group-chip-selected:hover { background: rgba(34, 197, 94, 0.15); border-color: #22c55e; }
+.group-chip-selected { background: rgba(34, 197, 94, 0.08); border-color: rgba(34, 197, 94, 0.55); box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.08); color: var(--text-main); }
+.group-chip-selected:hover { background: rgba(34, 197, 94, 0.14); border-color: #22c55e; }
 .group-status { width: 17px; height: 17px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #16a34a; }
 .group-status-empty { width: 13px; height: 13px; border: 1.5px solid var(--text-muted); border-radius: 50%; }
-.group-name { white-space: nowrap; }
-.group-connection { color: var(--text-muted); font-weight: 400; }
+.group-name { display: inline-flex; align-items: center; gap: 0.28rem; min-width: 0; white-space: nowrap; }
+.group-connection { color: var(--text-muted); font-size: 0.75rem; font-weight: 500; }
+.group-name-separator { font-size: 0.75rem; }
+.group-name-value { font-weight: 600; overflow-wrap: anywhere; }
 .group-chip-selected .group-agent-count { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.25); color: #15803d; }
 .group-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
@@ -592,10 +608,19 @@ defineExpose({
 .btn-outline { background-color: transparent; border: 1px solid var(--border); color: var(--text-main); padding: 0.5rem 1rem; border-radius: var(--radius-sm); cursor: pointer; font-size: 0.9rem; transition: all 0.2s ease; }
 .btn-outline:hover { background-color: var(--bg-hover); border-color: var(--text-muted); }
 .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background-color: rgba(0, 0, 0, 0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; backdrop-filter: blur(2px); }
-.modal-content { width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; position: relative; padding: 2rem; }
+.modal-content { width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; position: relative; padding: 2rem; }
 .btn-close { background: none; border: none; font-size: 2rem; line-height: 1; cursor: pointer; color: var(--text-muted); transition: color 0.2s; }
 .btn-close:hover { color: var(--text-main); }
 .btn-icon { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 0.25rem; border-radius: 4px; transition: all 0.2s; display: inline-flex; align-items: center; justify-content: center; }
 .btn-icon:hover { color: var(--primary); background-color: var(--primary-glow); }
 .btn-icon-danger:hover { color: var(--danger); background-color: var(--danger-bg); }
+
+@media (max-width: 640px) {
+  .header-actions { flex-direction: column; gap: 1rem; }
+  .header-actions > div:last-child, .header-actions .btn { width: 100%; }
+  .modal-content { padding: 1.25rem; }
+  .groups-container { max-height: 200px; padding: 0.7rem; }
+  .group-chip { max-width: 100%; }
+  .group-name { white-space: normal; text-align: left; }
+}
 </style>
