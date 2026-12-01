@@ -1,0 +1,173 @@
+name: CI + SonarQube
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+jobs:
+  secret-scan:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          sudo tar -xz -C /usr/local/bin -f /tmp/gitleaks.tgz gitleaks
+
+      - name: Scan for secrets
+        run: |
+          mkdir -p reports
+          gitleaks git . --no-banner --redact -v \
+            --report-format sarif --report-path reports/gitleaks.sarif
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: reports/gitleaks.sarif
+
+  backend:
+    name: Backend tests (pytest)
+    needs: [secret-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+            python-version: '3.12'
+
+      - name: Install dependencies
+        working-directory: ./vuln-api
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/pip install pytest pytest-cov
+
+      - name: Run tests + coverage
+        working-directory: ./vuln-api
+        run: |
+          mkdir -p junit
+          .venv/bin/python -m pytest tests/ --junitxml=junit/test-results.xml --cov=app --cov-report=xml:coverage.xml --cov-report=html -q
+
+
+      - name: Upload backend coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: vuln-api/coverage.xml
+
+  frontend:
+    name: Frontend tests (vitest)
+    needs: [secret-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Run test + coverage
+        working-directory: ./frontend
+        run: npm run test:coverage
+
+      - name: Upload frontend coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/lcov.info
+
+  sonar:
+    name: SonarQube Scan & Quality Gate
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download backend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-coverage
+          path: vuln-api
+
+      - name: Download frontend coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v8.2.2
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+  docker:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, sonar]
+    steps:
+      - name: Login to Docker registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ secrets.DOCKER_REGISTRY_URL }}
+          username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+          password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push backend
+        uses: docker/build-push-action@v7
+        with:
+          file: ./docker/backend.Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-back:latest
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@v7
+        with:
+          file: ./docker/frontend.Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-front:latest
+
+  # deployment:
+  #   name: Trigger Jenkins deployment
+  #   runs-on: ubuntu-latest
+  #   needs: [docker]
+  #   steps:
+  #     - name: Trigger Jenkins
+  #       uses: fjogeleit/http-request-action@v1
+  #       with:
+  #         url: ${{ secrets.JENKINS_TRIGGER_URL }}
+  #         method: 'POST'
+  #         username: ${{ secrets.JENKINS_TRIGGER_USER }}
+  #         password: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
+  #         customHeaders: '{"Content-Type": "application/json"}'
