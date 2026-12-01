@@ -1,0 +1,15 @@
+# Configuración de Gitleaks para vuln-app
+#
+# Se extienden las reglas por defecto y se declaran allowlists justificadas.
+# Cualquier regla nueva que no esté aquí permite fallar el pipeline.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Token de ejemplo público de jwt.io usado en los tests del login (no es un secreto)"
+condition = "OR"
+paths = [
+  '''frontend/tests/presentation/views/Login\.spec\.js''',
+  '''frontend/src/tests/presentation/views/Login\.spec\.js''',
+]

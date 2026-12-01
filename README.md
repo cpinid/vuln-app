@@ -20,10 +20,15 @@ El proyecto utiliza un archivo `.env` en la raíz para gestionar las variables d
 ```env
 POSTGRES_DB=vulnerabilidades_db
 POSTGRES_USER=admin
-POSTGRES_PASSWORD=adminpassword
-ENCRYPTION_KEY=_PDHhMGJ7ej8t4jZVgwX4xht5A8RBGwN4mwmUD15NkM=
-SECRET_KEY=supersecret
+POSTGRES_PASSWORD=CAMBIAR_ESTA_CONTRASENA
+ENCRYPTION_KEY=CAMBIAR_GENERAR_UNA_CLAVE_FERNET
+SECRET_KEY=CAMBIAR_ESTE_SECRETO
+```
 
+Ninguno de estos valores es reutilizable. Para generar la clave de cifrado:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
 ## Ejecución del Proyecto

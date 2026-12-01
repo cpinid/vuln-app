@@ -8,8 +8,36 @@ on:
   workflow_dispatch:
 
 jobs:
+  secret-scan:
+    name: Secret scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz
+          sudo tar -xz -C /usr/local/bin -f /tmp/gitleaks.tgz gitleaks
+
+      - name: Scan for secrets
+        run: |
+          mkdir -p reports
+          gitleaks git . --no-banner --redact -v \
+            --report-format sarif --report-path reports/gitleaks.sarif
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: reports/gitleaks.sarif
+
   backend:
     name: Backend tests (pytest)
+    needs: [secret-scan]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +71,7 @@ jobs:
 
   frontend:
     name: Frontend tests (vitest)
+    needs: [secret-scan]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
