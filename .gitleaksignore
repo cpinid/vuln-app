@@ -1,0 +1,21 @@
+# Hallazgos históricos ya evaluados.
+# Formato: <commit>:<archivo>:<regla>:<línea>
+#
+# Commit 7d97d7852d (2026-09-25, "Refactorizacion del main.py"):
+#   - .env, README.md y nginx/ssl/nginx-selfsigned.key se commitearon por error.
+#   - Se eliminaron en commits posteriores y los valores se rotaron.
+#   - Si el repositorio se hace público o se comparte, purgar el historial:
+#         git filter-repo --path .env --path nginx/ssl --invert-paths
+#
+# Nota: esto NO vuelve a ocurrir en commits nuevos; el pipeline los detecta.
+#
+# Token de ejemplo público de jwt.io en los tests del login (no es un secreto).
+# Se deja también aquí porque las allowlists globales de .gitleaks.toml no se
+# aplican en versiones antiguas (probado en 8.21.2); el fingerprint funciona
+# en cualquier versión.
+
+7d97d7852d9f150188551e76c7121596752cada3:.env:generic-api-key:12
+7d97d7852d9f150188551e76c7121596752cada3:README.md:generic-api-key:25
+7d97d7852d9f150188551e76c7121596752cada3:nginx/ssl/nginx-selfsigned.key:private-key:1
+2d227b92277976d19f06d74165eaa4e3611e82f8:frontend/tests/presentation/views/Login.spec.js:jwt:7
+f3d6fd89dca5e1ee457bc88cc258f9909539e9e4:frontend/src/tests/presentation/views/Login.spec.js:jwt:7
