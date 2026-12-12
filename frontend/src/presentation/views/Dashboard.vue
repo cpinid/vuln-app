@@ -67,6 +67,16 @@
           </select>
         </div>
 
+        <div class="f-group">
+          <label for="dash-filter-since">Detectada desde</label>
+          <input id="dash-filter-since" type="datetime-local" v-model="filters.first_seen_since" class="filter-input" @keyup.enter="applyFilters">
+        </div>
+
+        <div class="f-group">
+          <label for="dash-filter-until">Detectada hasta</label>
+          <input id="dash-filter-until" type="datetime-local" v-model="filters.first_seen_until" class="filter-input" @keyup.enter="applyFilters">
+        </div>
+
         <div class="f-group" style="flex: 0 0 auto;">
           <button class="btn btn-primary" @click="applyFilters" style="height: 38px;">Buscar</button>
         </div>

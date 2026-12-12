@@ -20,7 +20,9 @@ export default function useDashboardState() {
     connection_id: '',
     agent_name: '',
     cve_id: '',
-    severity: ''
+    severity: '',
+    first_seen_since: '',
+    first_seen_until: ''
   })
   
   const {
@@ -166,6 +168,8 @@ export default function useDashboardState() {
     filters.agent_name = ''
     filters.cve_id = ''
     filters.severity = ''
+    filters.first_seen_since = ''
+    filters.first_seen_until = ''
     selectedConnection.value = ''
     selectedAgents.value = []
     selectedVulns.value = []
@@ -191,6 +195,8 @@ export default function useDashboardState() {
       if (filters.agent_name) queryParams.agent_name = filters.agent_name
       if (filters.cve_id) queryParams.cve_id = filters.cve_id
       if (filters.severity) queryParams.severity = filters.severity
+      if (filters.first_seen_since) queryParams.first_seen_since = new Date(filters.first_seen_since).toISOString()
+      if (filters.first_seen_until) queryParams.first_seen_until = new Date(filters.first_seen_until).toISOString()
   
       const res = await vulnService.getVulns(queryParams)
       vulns.value = res.data || []

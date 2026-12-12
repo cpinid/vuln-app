@@ -385,7 +385,7 @@ describe('useTimelineData', () => {
 
   describe('fetchConnectionVulns function', () => {
     it('sets warning when limit is reached', async () => {
-      const largeData = Array.from({ length: 2000 }, (_, i) => ({
+      const largeData = Array.from({ length: 500 }, (_, i) => ({
         id: i,
         first_seen: '2026-03-07T10:00:00Z',
         history: []
@@ -395,7 +395,7 @@ describe('useTimelineData', () => {
 
       await timeline.fetchConnectionVulns()
 
-      expect(timeline.warningMessage.value).toContain('1000')
+      expect(timeline.warningMessage.value).toContain('500')
       expect(timeline.warningMessage.value).toContain('truncado')
     })
 

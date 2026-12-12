@@ -17,7 +17,9 @@ from app.services.cryptoService import verify_password, hash_password
 from app.services.usersService import find_user_by_filter
 from app.core.exceptions import InvalidToken, UserNotFoundError, InvalidPasswordError, InvalidError
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if len(SECRET_KEY) < 32 or SECRET_KEY.startswith("CAMBIAR_"):
+    raise RuntimeError("SECRET_KEY debe configurarse con al menos 32 caracteres aleatorios")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
@@ -45,17 +47,29 @@ def authenticate_user(db: Session, username: str, password: str):
     return user
 
 #Obtiene el usuario actual verificando que el jwt que se envia contenga su id
-def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
+def _user_from_token(db: Session, token: str) -> User:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         token_data = TokenPayload(**payload)
         user_id = int(token_data.sub)
     except (JWTError, ValidationError, ValueError, TypeError):
-        raise InvalidToken("El token no es valido o ha expirado")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="El token no es válido o expiró")
     user = db.query(User).filter(User.id == user_id).first()
     if user is None:
-        raise UserNotFoundError("El usuario asociado al token no existe")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="El usuario del token no existe")
     return user
+
+
+def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
+    user = _user_from_token(db, token)
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="La cuenta no está activada")
+    return user
+
+
+def get_pending_user(db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)) -> User:
+    """Permite que una cuenta pendiente solo complete su cambio inicial de clave."""
+    return _user_from_token(db, token)
 
 #Verifica si el rol enviado en el jwt es el mismo rol del usuario
 def verificar_rol(user: User, rol_a_verificar: str):

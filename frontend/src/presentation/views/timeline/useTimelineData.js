@@ -3,7 +3,7 @@ import { computed, ref, unref } from 'vue'
 import vulnService from '../../../application/services/vulnService'
 import { DAY_MS, HOUR_MS, alignHour, fmtDDMM, fmtHour, fmtYear } from './timelineFormatters'
 
-const LIMIT = 1000
+const LIMIT = 500
 
 const startOfLocalDay = ms => {
   const date = new Date(ms)

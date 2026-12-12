@@ -16,7 +16,9 @@ from app.schemas.tokenSchema import TokenPayload
 from app.core.exceptions import UserNotFoundError, UsernameAlreadyExistsError, InvalidPasswordError, InvalidToken, RoleCantDo, UserIsSame
 
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key")
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if len(SECRET_KEY) < 32 or SECRET_KEY.startswith("CAMBIAR_"):
+    raise RuntimeError("SECRET_KEY debe configurarse con al menos 32 caracteres aleatorios")
 ALGORITHM = "HS256"
 
 

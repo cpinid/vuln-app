@@ -177,6 +177,21 @@ def test_change_password_success(client, db_session):
     res = client.post("/auth/login", data={"username": "admin", "password": "Nueva123!"})
     assert res.status_code == 200
 
+
+def test_inactive_user_token_cannot_access_api(client, db_session):
+    user = _create_user(db_session)
+    user.is_active = False
+    db_session.commit()
+    headers = _get_headers(client)
+    assert client.get("/users/me", headers=headers).status_code == 403
+    # La misma cuenta puede completar el flujo inicial de activación.
+    response = client.post(
+        "/auth/change-password",
+        json={"old_password": "admin", "new_password": "Nueva123!", "confirm_password": "Nueva123!"},
+        headers=headers,
+    )
+    assert response.status_code == 200
+
 #Este test debe cambiar PARA CUANDO ESTE EL FRONT IMPLEMENTADO EL MODIFICAR PERFIL!
 def test_change_password_wrong_old(client, db_session):
     _create_user(db_session)

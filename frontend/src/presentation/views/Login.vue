@@ -88,6 +88,15 @@ const handleLogin = async () => {
     localStorage.setItem('username', username.value)
     localStorage.setItem('role', claims.role)
 
+    if (claims.must_change_password) {
+      sessionStorage.setItem(
+        'force_password_message',
+        'Por seguridad, debes cambiar tu contraseña inmediatamente antes de continuar. Todas las demás rutas están bloqueadas hasta que cambies tu contraseña.'
+      )
+      router.push('/change-password')
+      return
+    }
+
     const userMeRes = await userService.getUserMe()
     const user = userMeRes.data
 

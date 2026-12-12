@@ -12,3 +12,4 @@ class TokenPayload(BaseModel):
     sub: str #PUede ser generalmente cualquier cosa del usuario, pero porfavor, usar ID
     exp: Optional[int] = None
     role: Optional[str] = None #Para poder agregar roles en el token
+    must_change_password: bool = False

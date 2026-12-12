@@ -1,6 +1,6 @@
 # app/routers/vulns.py
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, or_, exists
@@ -215,7 +215,7 @@ def _escape_like(value: str) -> str:
 def list_vulns(
     response: Response,
     skip: int = Query(0, ge=0, le=100000, description="Número de registros a omitir (Offset)"),
-    limit: int = Query(50, ge=0, le=1000, description="Límite de registros por página"),
+    limit: int = Query(50, ge=1, le=500, description="Límite de registros por página"),
     connection_id: Optional[int] = Query(None, gt=0),
     severity: Optional[str] = Query(None, min_length=1, max_length=24),
     status: Optional[str] = Query(None, pattern="^(ACTIVE|RESOLVED)$"),
@@ -230,6 +230,8 @@ def list_vulns(
 ):
     if first_seen_since and first_seen_until and first_seen_since >= first_seen_until:
         raise HTTPException(status_code=422, detail="first_seen_since debe ser anterior a first_seen_until")
+    if first_seen_since and first_seen_until and first_seen_until - first_seen_since > timedelta(days=3660):
+        raise HTTPException(status_code=422, detail="El rango de fechas no puede superar 10 años")
 
     print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, package_name={package_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
     

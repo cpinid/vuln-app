@@ -11,7 +11,7 @@ from app.schemas.tokenSchema import TokenResponse, TokenPayload
 from app.schemas.userSchema import UserResponse
 from app.services.securityService import validate_strong_password
 from app.services.cryptoService import verify_password
-from app.services.authService import authenticate_user, create_access_token, first_login, get_current_user
+from app.services.authService import authenticate_user, create_access_token, first_login, get_pending_user
 from app.limiter import limiter # <-- Importar el limitador
 from app.core.exceptions import InvalidToken, InvalidPasswordError, InvalidNewPassword, InvalidError
 
@@ -26,7 +26,11 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     try:
         user = authenticate_user(db, form_data.username, form_data.password)
-        payload = TokenPayload(sub=str(user.id), role=user.role)
+        payload = TokenPayload(
+            sub=str(user.id),
+            role=user.role,
+            must_change_password=not user.is_active,
+        )
         token_response = create_access_token(payload)
         return token_response
     except InvalidToken as err:
@@ -44,7 +48,7 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
 @router.post("/change-password", response_model=UserResponse,
              responses={status.HTTP_400_BAD_REQUEST: {"description": "Las contraseñas son iguales, no coinciden o no cumplen la política"},
                         status.HTTP_403_FORBIDDEN: {"description": "La cuenta ya fue activada"}})
-def change_password(request: ChangePasswordRequest, current_user: Annotated[User, Depends(get_current_user)], db: Session = Depends(get_db)):
+def change_password(request: ChangePasswordRequest, current_user: Annotated[User, Depends(get_pending_user)], db: Session = Depends(get_db)):
     if(request.old_password == request.new_password):
         raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,

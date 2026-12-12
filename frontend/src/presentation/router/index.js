@@ -43,6 +43,11 @@ router.beforeEach(async (to, from) => {
     return '/dashboard'
   }
 
+  // La cuenta inactiva solo puede completar el cambio inicial de contraseña.
+  if (token && to.path === '/change-password') {
+    return true
+  }
+
   // Si hay token, preguntamos SIEMPRE al backend
   if (token) {
     try {
