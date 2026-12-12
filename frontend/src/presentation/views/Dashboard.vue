@@ -95,7 +95,7 @@
     </div>
 
     <section v-if="activeView === 'timeline'" id="timeline-panel" role="tabpanel" aria-labelledby="timeline-tab">
-      <DashboardTimelineMock :year="currentTimelineYear" />
+      <DashboardTimeline :connections="connections" :initial-connection-id="filters.connection_id" auto-load />
     </section>
 
     <!-- Indicador de Carga -->
@@ -236,13 +236,12 @@
 
 <script setup>
 import clickOutside from '../directives/clickOutside'
-import DashboardTimelineMock from './components/DashboardTimelineMock.vue'
+import DashboardTimeline from './components/DashboardTimeline.vue'
 import useDashboardState from '../composables/useDashboardState'
 import severities from '../../api/severities.js';
 import { onMounted, ref } from 'vue';
 
 const vClickOutside = clickOutside
-const currentTimelineYear = new Date().getFullYear()
 const activeView = ref('timeline')
 const dashboardState = useDashboardState()
 const isAdmin = ref(false)

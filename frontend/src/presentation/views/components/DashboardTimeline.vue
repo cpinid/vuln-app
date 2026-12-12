@@ -88,7 +88,9 @@ import TimelineGanttView from '../timeline/components/TimelineCanvas.vue'
 import { fmtYear } from '../timeline/timelineFormatters'
 
 const props = defineProps({
-  connections: { type: Array, required: true }
+  connections: { type: Array, required: true },
+  initialConnectionId: { type: [String, Number], default: '' },
+  autoLoad: { type: Boolean, default: false }
 })
 
 const selectedConnection = ref('')
@@ -337,6 +339,22 @@ const buildTimeline = async () => {
     // useTimelineData publica el error para mostrarlo en el banner.
   }
 }
+
+let initializedConnectionId = null
+watch(
+  () => [props.connections, props.initialConnectionId],
+  async ([connections, preferredConnectionId]) => {
+    if (!props.autoLoad || !connections.length) return
+    const connection = connections.find(item => String(item.id) === String(preferredConnectionId)) || connections[0]
+    if (!connection || String(connection.id) === String(initializedConnectionId)) return
+
+    initializedConnectionId = connection.id
+    selectedConnection.value = connection.id
+    await onConnectionChange()
+    if (!errorMessage.value) await buildTimeline()
+  },
+  { immediate: true }
+)
 
 const openSlot = slot => {
   selectedEvent.value = { cardLabel: slot.cardLabel, details: slot.details || [] }
