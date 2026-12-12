@@ -1,4 +1,5 @@
 .env
+.git
 .gitignore
 docker-compose.yml
 example.env
@@ -11,3 +12,8 @@ dev-tools
 docker
 prod_config
 vuln-api
+
+# Artefactos locales que no deben entrar a la imagen
+frontend/node_modules
+frontend/dist
+frontend/coverage

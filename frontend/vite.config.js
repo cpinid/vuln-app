@@ -37,6 +37,13 @@ export default ({ mode }) => {
         reportsDirectory: "./coverage",
         all: true,
         include: ["src/**/*.{js,vue}"],
+        // Rompe el build si la cobertura baja de estos mínimos.
+        thresholds: {
+          statements: 85,
+          branches: 75,
+          functions: 70,
+          lines: 85,
+        },
       },
       include: ["tests/**/*.spec.js"],
       setupFiles: ["./tests/setup.js"],

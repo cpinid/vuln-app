@@ -1,50 +1,124 @@
 services:
   db:
     container_name: vulnapp-db
-    #image: postgres:15
-    image: timescale/timescaledb:latest-pg15
-    env_file:
-      - .env
+    # Versión fija: la última publicada para PostgreSQL 15 (no usar :latest).
+    image: timescale/timescaledb:2.28.3-pg15
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres_api_data:/var/lib/postgresql/data
       - ./db-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - db-net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
-
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   back:
     container_name: vulnapp-back
     build:
+      context: .
       dockerfile: ./docker/backend.Dockerfile
-    env_file:
-      - .env
     environment:
+      # Cada servicio recibe solo las variables que necesita.
       DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      SECRET_KEY: ${SECRET_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      DOMAINS_ALLOWLIST: ${DOMAINS_ALLOWLIST}
+      VERIFY_SSL: "true"
+      WAZUH_CA_BUNDLE: ${WAZUH_CA_BUNDLE:-}
+      WAZUH_TOKEN_TTL: ${WAZUH_TOKEN_TTL:-300}
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - backend-net
+      - db-net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/docs"]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   front:
     container_name: vulnapp-front
     build:
+      context: .
       dockerfile: ./docker/frontend.Dockerfile
-    env_file:
-      - .env
     ports:
-      - 80:80
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      # Certificado de la CA del curso (no se versiona la clave).
+      - ./nginx/ssl:/etc/nginx/certs:ro
     depends_on:
       back:
         condition: service_healthy
+    networks:
+      - frontend-net
+      - backend-net
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run:uid=101,gid=101
+      - /var/cache/nginx:uid=101,gid=101
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres_api_data:
+
+networks:
+  # Red de entrada (proxy publicado).
+  frontend-net:
+    name: vulnapp-frontend-net
+  # Red de aplicación: solo front y back.
+  backend-net:
+    name: vulnapp-backend-net
+  # Red de datos: solo back y db, sin salida ni acceso desde el host.
+  db-net:
+    name: vulnapp-db-net
+    internal: true

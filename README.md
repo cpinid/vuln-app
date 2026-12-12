@@ -31,6 +31,32 @@ Ninguno de estos valores es reutilizable. Para generar la clave de cifrado:
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
+## Hardening del compose actual
+
+El `docker-compose.yml` aplica los controles del Hito 2:
+
+* Nginx escucha en **443 (HTTPS)** y redirige `80 → 443`; la app queda en `https://localhost` (o el host configurado).
+* Imágenes fijadas: `timescale/timescaledb:2.28.3-pg15` y `nginxinc/nginx-unprivileged:1.31.7-alpine3.24`.
+* Backend y frontend corren **sin privilegios** y con rootfs de solo lectura (`read_only` + `tmpfs`).
+* Redes separadas `frontend-net`, `backend-net` y `db-net` (esta última `internal`).
+* Límites de CPU/RAM y logs JSON con rotación para los tres servicios.
+* Cada servicio recibe solo sus variables; el frontend ya no recibe el `.env` completo.
+
+### Certificados TLS
+
+El contenedor de Nginx corre como UID/GID 101, por lo que necesita poder leer el certificado montado en `./nginx/ssl`:
+
+```bash
+mkdir -p nginx/ssl
+openssl req -x509 -nodes -newkey rsa:2048 -days 365 \
+  -keyout nginx/ssl/nginx-selfsigned.key \
+  -out nginx/ssl/nginx-selfsigned.crt \
+  -subj "/CN=localhost"
+sudo chown -R 101:101 nginx/ssl
+```
+
+La cobertura es bloqueante: el backend falla bajo 80 % (`--cov-fail-under=80`) y el frontend bajo los umbrales definidos en `frontend/vite.config.js`.
+
 ## Ejecución del Proyecto
 
 El proyecto incluye un script interactivo llamado `iniciar_app.sh` que automatiza la configuración de red, la gestión de certificados SSL y el levantamiento de los contenedores Docker.
