@@ -132,6 +132,7 @@ jobs:
     needs: [backend, frontend, sonar]
     steps:
       - name: Login to Docker registry
+        if: github.ref_name == 'main'
         uses: docker/login-action@v4
         with:
           registry: ${{ secrets.DOCKER_REGISTRY_URL }}
@@ -148,14 +149,14 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           file: ./docker/backend.Dockerfile
-          push: true
+          push: ${{ github.ref_name == 'main' }}
           tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-back:latest
 
       - name: Build and push frontend
         uses: docker/build-push-action@v7
         with:
           file: ./docker/frontend.Dockerfile
-          push: true
+          push: ${{ github.ref_name == 'main' }}
           tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-front:latest
 
   # deployment:
