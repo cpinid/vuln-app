@@ -15,15 +15,8 @@ describe('TimelineFilters.vue', () => {
     selectedConnection: '',
     selectedAgents: [],
     selectedVulns: [],
-    period: '24h',
-    periods: [
-      { v: '24h', l: '24 horas' },
-      { v: '7d', l: '7 días' },
-      { v: '30d', l: '30 días' },
-      { v: 'day', l: 'Día' },
-      { v: 'all', l: 'Todo' }
-    ],
-    customDate: '',
+    dateFrom: '2026-01-01',
+    dateTo: '2026-03-08',
     loading: false
   }
 
@@ -91,32 +84,20 @@ describe('TimelineFilters.vue', () => {
     expect(options.length).toBeLessThanOrEqual(defaultProps.agentOptions.length)
   })
 
-  it('selects period chips correctly', async () => {
-    const wrapper = mount(TimelineFilters, {
-      props: defaultProps
-    })
-
-    const chips = wrapper.findAll('.chip')
-    expect(chips.length).toBe(5)
-
-    // Click '7d' chip
-    await chips[1].trigger('click')
-    expect(wrapper.emitted('set-period')).toBeTruthy()
-    expect(wrapper.emitted('set-period')[0]).toContain('7d')
-  })
-
-  it('shows date picker when period is "day"', async () => {
+  it('renders from and to date filters', async () => {
     const wrapper = mount(TimelineFilters, {
       props: {
         ...defaultProps,
-        period: 'day',
-        customDate: '2026-03-08'
+        dateFrom: '2026-03-01',
+        dateTo: '2026-03-08'
       }
     })
 
-    const dateInput = wrapper.find('input[type="date"]')
-    expect(dateInput.exists()).toBe(true)
-    expect(dateInput.element.value).toBe('2026-03-08')
+    const dateInputs = wrapper.findAll('input[type="date"]')
+    expect(dateInputs).toHaveLength(2)
+    expect(dateInputs[0].element.value).toBe('2026-03-01')
+    expect(dateInputs[1].element.value).toBe('2026-03-08')
+    expect(wrapper.findAll('.chip')).toHaveLength(0)
   })
 
   it('emits vuln selection changes', async () => {
@@ -169,31 +150,6 @@ describe('TimelineFilters.vue', () => {
     const buildButton = wrapper.find('.btn-primary')
     expect(buildButton.attributes('disabled')).toBeDefined()
     expect(buildButton.text()).toContain('Analizando...')
-  })
-
-  it('displays all period options correctly', () => {
-    const wrapper = mount(TimelineFilters, {
-      props: defaultProps
-    })
-
-    const chips = wrapper.findAll('.chip')
-    expect(chips[0].text()).toBe('24 horas')
-    expect(chips[1].text()).toBe('7 días')
-    expect(chips[2].text()).toBe('30 días')
-    expect(chips[3].text()).toBe('Día')
-    expect(chips[4].text()).toBe('Todo')
-  })
-
-  it('applies active class to selected period', () => {
-    const wrapper = mount(TimelineFilters, {
-      props: {
-        ...defaultProps,
-        period: '7d'
-      }
-    })
-
-    const chips = wrapper.findAll('.chip')
-    expect(chips[1].classes()).toContain('on')
   })
 
   it('selects all agents when "Todos" is clicked', async () => {
@@ -276,18 +232,16 @@ describe('TimelineFilters.vue', () => {
     expect(wrapper.vm.filteredVulns).toEqual(['CVE-2023-002'])
   })
 
-  it('updates custom date when input changes', async () => {
+  it('emits the changed start and end dates', async () => {
     const wrapper = mount(TimelineFilters, {
-      props: {
-        ...defaultProps,
-        period: 'day'
-      }
+      props: defaultProps
     })
 
-    const dateInput = wrapper.find('input[type="date"]')
-    await dateInput.setValue('2026-03-10')
+    const dateInputs = wrapper.findAll('input[type="date"]')
+    await dateInputs[0].setValue('2026-02-01')
+    await dateInputs[1].setValue('2026-03-10')
 
-    expect(wrapper.emitted('update:customDate')).toBeTruthy()
-    expect(wrapper.emitted('update:customDate')[0]).toEqual(['2026-03-10'])
+    expect(wrapper.emitted('update:dateFrom')[0]).toEqual(['2026-02-01'])
+    expect(wrapper.emitted('update:dateTo')[0]).toEqual(['2026-03-10'])
   })
 })

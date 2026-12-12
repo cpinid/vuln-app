@@ -21,6 +21,27 @@ const rangeForDates = (dateFrom, dateTo, now) => ({
   end: new Date(`${dateTo}T23:59:59.999`)
 })
 
+const rangeForLegacyPeriod = (selectedPeriod, vulns, customDate, now) => {
+  if (/^\d{4}$/.test(selectedPeriod)) {
+    const year = Number(selectedPeriod)
+    return { start: new Date(year, 0, 1), end: new Date(year, 11, 31, 23, 59, 59, 999) }
+  }
+  const days = { '24h': 1, '7d': 7, '30d': 30 }
+  if (days[selectedPeriod]) return { start: new Date(now.getTime() - days[selectedPeriod] * DAY_MS), end: now }
+  if (selectedPeriod === 'day') {
+    return { start: new Date(`${customDate}T00:00:00`), end: new Date(`${customDate}T23:59:59.999`) }
+  }
+  if (selectedPeriod === 'all') {
+    const timestamps = vulns.flatMap(vuln => [vuln.first_seen, ...(vuln.historySorted || vuln.history || []).map(item => item.timestamp)])
+      .map(value => new Date(value).getTime()).filter(isValidTimelineTime)
+    const earliest = timestamps.length ? Math.min(...timestamps) : Math.max(MIN_TIMELINE_MS, new Date(now.getFullYear(), 0, 1).getTime())
+    return { start: new Date(earliest), end: now }
+  }
+  return { start: new Date(0), end: now }
+}
+
+const initialZoomForPeriod = period => ({ '7d': 2, '24h': 4, day: 5 })[period] || 0
+
 const getPageProgress = (pageLength, dataLength, expectedTotal) => {
   if (pageLength === 0) return { done: true, truncated: false }
   if (expectedTotal !== null) {
@@ -73,6 +94,8 @@ export default function useTimelineData({
   selectedVulns,
   dateFrom,
   dateTo,
+  period,
+  customDate,
   activeZoom,
   getConnectionName
 } = {}) {
@@ -106,6 +129,9 @@ export default function useTimelineData({
 
   const computeRange = () => {
     const now = new Date()
+    if (!dateFrom || !dateTo) {
+      return rangeForLegacyPeriod(String(period?.value || 'all'), filteredVulnsData.value, customDate?.value || '', now)
+    }
     return rangeForDates(dateFrom.value, dateTo.value, now)
   }
 
@@ -482,7 +508,7 @@ export default function useTimelineData({
     hasBuilt.value = true
 
     return {
-      initialZoom: 0
+      initialZoom: initialZoomForPeriod(String(period?.value || ''))
     }
   }
 

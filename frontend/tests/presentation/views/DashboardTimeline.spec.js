@@ -9,6 +9,8 @@ const timelineMocks = vi.hoisted(() => ({
   build: vi.fn(),
   fetchConnectionVulns: vi.fn(),
   invalidateCache: vi.fn(),
+  exportSavedView: vi.fn(() => ({ filteredVulnsData: [], events: [], rangeStartMs: 1, rangeEndMs: 2 })),
+  restoreSavedView: vi.fn(),
   setZoomLevel: vi.fn(),
   normalizeViewIndex: vi.fn(),
   moveLeft: vi.fn(),
@@ -31,7 +33,9 @@ vi.mock('@/presentation/views/timeline/useTimelineData', async () => {
       filteredVulnsData: ref(timelineMocks.vulns),
       build: timelineMocks.build,
       fetchConnectionVulns: timelineMocks.fetchConnectionVulns,
-      invalidateCache: timelineMocks.invalidateCache
+      invalidateCache: timelineMocks.invalidateCache,
+      exportSavedView: timelineMocks.exportSavedView,
+      restoreSavedView: timelineMocks.restoreSavedView
     })
   }
 })
@@ -56,6 +60,14 @@ vi.mock('@/presentation/views/timeline/useTimelineNavigation', async () => {
     })
   }
 })
+
+vi.mock('@/application/services/timelineService', () => ({
+  default: {
+    filterKey: () => 'test-filter-key',
+    getSavedView: vi.fn().mockRejectedValue(new Error('cache miss')),
+    saveView: vi.fn().mockResolvedValue({})
+  }
+}))
 
 const FiltersStub = defineComponent({
   name: 'TimelineFilters',

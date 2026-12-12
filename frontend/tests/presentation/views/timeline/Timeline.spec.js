@@ -121,19 +121,16 @@ describe('Timeline.vue', () => {
     expect(wrapper.vm.selectedConnection).toBe('')
     expect(wrapper.vm.selectedAgents).toEqual([])
     expect(wrapper.vm.selectedVulns).toEqual([])
-    expect(wrapper.vm.period).toBe('2026')
-    expect(wrapper.vm.periods).toHaveLength(2)
-    expect(wrapper.vm.periods[0]).toEqual({ v: '2026', l: '2026' })
+    expect(wrapper.vm.dateFrom).toBe(`${new Date().getFullYear()}-01-01`)
+    expect(wrapper.vm.dateTo).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(wrapper.vm.modalOpen).toBe(false)
   })
 
-  it('has correct period options', () => {
+  it('uses a date range instead of period options', () => {
     const wrapper = mount(Timeline)
 
-    const periods = wrapper.vm.periods
-    expect(periods).toHaveLength(2)
-    expect(periods[0]).toEqual({ v: '2026', l: '2026' })
-    expect(periods[1]).toEqual({ v: 'all', l: 'Todo' })
+    expect(wrapper.findAll('input[type="date"]')).toHaveLength(2)
+    expect(wrapper.findAll('.chip')).toHaveLength(0)
   })
 
   it('updates agent and vuln options after generating the view', async () => {
@@ -231,17 +228,16 @@ describe('Timeline.vue', () => {
     await flushPromises()
 
     wrapper.vm.selectedConnection = '1'
-    wrapper.vm.period = 'all'
     await wrapper.vm.buildTimeline()
     await flushPromises()
 
     expect(wrapper.vm.yearLabel).toBeTruthy()
   })
 
-  it('updates period via setPeriod method', () => {
+  it('sets the current year on the timeline range label', () => {
     const wrapper = mount(Timeline)
-    wrapper.vm.setPeriod('all')
-    expect(wrapper.vm.period).toBe('all')
+    wrapper.vm.dateFrom = '2025-01-01'
+    expect(wrapper.vm.dateFrom).toBe('2025-01-01')
   })
 
   it('displays error banner when statusError is computed', async () => {
@@ -268,8 +264,10 @@ describe('Timeline.vue', () => {
     await filters.vm.$emit('update:selectedVulns', ['CVE-Y'])
     expect(wrapper.vm.selectedVulns).toEqual(['CVE-Y'])
 
-    await filters.vm.$emit('update:customDate', '2026-05-05')
-    expect(wrapper.vm.customDate).toBe('2026-05-05')
+    await filters.vm.$emit('update:dateFrom', '2026-05-05')
+    expect(wrapper.vm.dateFrom).toBe('2026-05-05')
+    await filters.vm.$emit('update:dateTo', '2026-05-20')
+    expect(wrapper.vm.dateTo).toBe('2026-05-20')
   })
 
   it('closes modal when detail modal emits close', async () => {
