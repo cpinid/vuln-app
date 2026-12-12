@@ -290,7 +290,7 @@ def _escape_like(value: str) -> str:
 # Acota entradas y paginación para evitar filtros inválidos o consultas sin límite.
 def list_vulns(
     response: Response,
-    skip: int = Query(0, ge=0, le=100000, description="Número de registros a omitir (Offset)"),
+    skip: int = Query(0, ge=0, description="Número de registros a omitir (Offset)"),
     limit: int = Query(50, ge=1, le=500, description="Límite de registros por página"),
     connection_id: Optional[int] = Query(None, gt=0),
     severity: Optional[str] = Query(None, min_length=1, max_length=24),
