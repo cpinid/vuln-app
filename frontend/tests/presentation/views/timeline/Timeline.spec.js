@@ -64,7 +64,7 @@ describe('Timeline.vue', () => {
     expect(card.exists()).toBe(true)
   })
 
-  it('fetches agents and vulns when connection changes', async () => {
+  it('does not fetch the timeline until the user generates the view', async () => {
     const wrapper = mount(Timeline)
     await flushPromises()
 
@@ -73,6 +73,7 @@ describe('Timeline.vue', () => {
     await flushPromises()
 
     expect(wrapper.vm.selectedConnection).toBe('1')
+    expect(vulnService.getVulns).not.toHaveBeenCalled()
   })
 
   it('clears agent and vuln selection when connection changes', async () => {
@@ -135,7 +136,7 @@ describe('Timeline.vue', () => {
     expect(periods[1]).toEqual({ v: 'all', l: 'Todo' })
   })
 
-  it('updates agent and vuln options when connection changes', async () => {
+  it('updates agent and vuln options after generating the view', async () => {
     vulnService.getVulns.mockResolvedValueOnce({
       data: [
         { agent_name: 'Agent 1', cve_id: 'CVE-001' },
@@ -147,7 +148,7 @@ describe('Timeline.vue', () => {
     await flushPromises()
 
     wrapper.vm.selectedConnection = '1'
-    await wrapper.vm.onConnectionChange()
+    await wrapper.vm.buildTimeline()
     await flushPromises()
 
     expect(wrapper.vm.agentOpts.length).toBeGreaterThan(0)
@@ -177,17 +178,16 @@ describe('Timeline.vue', () => {
     expect(wrapper.vm.hasBuilt).toBe(true)
   })
 
-  it('handles error in onConnectionChange', async () => {
+  it('does not request timeline data while changing connection', async () => {
     const wrapper = mount(Timeline)
     await flushPromises()
 
     wrapper.vm.selectedConnection = '1'
-    vulnService.getVulns.mockRejectedValueOnce(new Error('Fetch failed'))
-
     await wrapper.vm.onConnectionChange()
     await flushPromises()
 
-    expect(wrapper.vm.errorBanner).toBe('No se pudieron cargar agentes y CVEs.')
+    expect(vulnService.getVulns).not.toHaveBeenCalled()
+    expect(wrapper.vm.errorBanner).toBe('')
   })
 
   it('handles error in buildTimeline', async () => {

@@ -1,9 +1,11 @@
 
-import { computed, ref, shallowRef, unref } from 'vue'
+import { computed, nextTick, ref, shallowRef, unref } from 'vue'
 import vulnService from '../../../application/services/vulnService'
 import { DAY_MS, HOUR_MS, alignHour, fmtDDMM, fmtHour, fmtYear } from './timelineFormatters'
 
 const LIMIT = 500
+const PROCESS_BATCH_SIZE = 500
+const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0))
 const MIN_TIMELINE_MS = Date.UTC(2000, 0, 1)
 const isValidTimelineTime = ms =>
   Number.isFinite(ms) && ms >= MIN_TIMELINE_MS && ms <= Date.now() + DAY_MS
@@ -76,7 +78,7 @@ const getPageProgress = (pageLength, dataLength, expectedTotal) => {
   }
 }
 
-const fetchVulnerabilityPages = async connectionId => {
+const fetchVulnerabilityPages = async (connectionId, onProgress) => {
   const data = []
   let skip = 0
   let expectedTotal = null
@@ -97,6 +99,7 @@ const fetchVulnerabilityPages = async connectionId => {
 
     data.push(...page)
     skip += page.length
+    onProgress?.(data.length, expectedTotal)
 
     const progress = getPageProgress(page.length, data.length, expectedTotal)
     truncatedWithoutTotal = truncatedWithoutTotal || progress.truncated
@@ -119,6 +122,8 @@ export default function useTimelineData({
   getConnectionName
 } = {}) {
   const loading = ref(false)
+  const loadingMessage = ref('')
+  let isBuilding = false
   const hasBuilt = ref(false)
   const filteredVulnsData = shallowRef([])
   const changeEvents = ref([])
@@ -246,6 +251,29 @@ export default function useTimelineData({
     return snapshot
   }
 
+  const snapshotAtAsync = async ms => {
+    if (snapshotCache.value.has(ms)) return snapshotCache.value.get(ms)
+    const details = []
+    const vulns = filteredVulnsData.value
+    for (let start = 0; start < vulns.length; start += PROCESS_BATCH_SIZE) {
+      const chunk = vulns.slice(start, start + PROCESS_BATCH_SIZE)
+      details.push(...buildSnapshotDetails(chunk, ms))
+      if (start + PROCESS_BATCH_SIZE < vulns.length) {
+        loadingMessage.value = `Calculando estado: ${Math.min(start + PROCESS_BATCH_SIZE, vulns.length).toLocaleString('es-CL')} de ${vulns.length.toLocaleString('es-CL')}…`
+        await yieldToBrowser()
+      }
+    }
+    const pending = details.filter(vuln => vuln.status === 'ACTIVE').length
+    const snapshot = {
+      total: details.length,
+      pending,
+      resolved: details.length - pending,
+      details
+    }
+    snapshotCache.value.set(ms, snapshot)
+    return snapshot
+  }
+
   const getSlotType = summary => {
     if (summary.hasDetection && summary.hasResolution) return 'mixed'
     if (summary.hasDetection) return 'detection'
@@ -367,7 +395,11 @@ export default function useTimelineData({
     loading.value = true
     const loadPromise = (async () => {
       try {
-        const { data, truncated } = await fetchVulnerabilityPages(connectionId)
+        const { data, truncated } = await fetchVulnerabilityPages(connectionId, (loaded, total) => {
+          loadingMessage.value = total
+            ? `Descargando ${loaded.toLocaleString('es-CL')} de ${total.toLocaleString('es-CL')} vulnerabilidades…`
+            : `Descargando ${loaded.toLocaleString('es-CL')} vulnerabilidades…`
+        })
         if (String(selectedConnection.value) === connectionKey) {
           connectionData.value = data
           cachedConnectionId.value = connectionId
@@ -380,7 +412,8 @@ export default function useTimelineData({
         return data
       } finally {
         inFlightLoads.delete(connectionKey)
-        loading.value = inFlightLoads.size > 0
+        loading.value = isBuilding || inFlightLoads.size > 0
+        if (!loading.value) loadingMessage.value = ''
       }
     })()
     inFlightLoads.set(connectionKey, loadPromise)
@@ -389,6 +422,7 @@ export default function useTimelineData({
 
   const resetBuildState = () => {
     loading.value = true
+    loadingMessage.value = 'Preparando el análisis…'
     hasBuilt.value = false
     errorMessage.value = ''
     warningMessage.value = ''
@@ -409,17 +443,27 @@ export default function useTimelineData({
     return byAgent && byVuln
   })
 
-  const processVulnerabilities = vulns => vulns.map(vuln => ({
-    ...vuln,
-    historySorted: [...(vuln.history || [])]
-      .filter(item => isValidTimelineTime(new Date(item.timestamp).getTime()))
-      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-  }))
+  const processVulnerabilities = async vulns => {
+    const processed = []
+    for (let start = 0; start < vulns.length; start += PROCESS_BATCH_SIZE) {
+      const end = Math.min(start + PROCESS_BATCH_SIZE, vulns.length)
+      processed.push(...vulns.slice(start, end).map(vuln => ({
+        ...vuln,
+        historySorted: [...(vuln.history || [])]
+          .filter(item => isValidTimelineTime(new Date(item.timestamp).getTime()))
+          .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+      })))
+      loadingMessage.value = `Preparando historial: ${end.toLocaleString('es-CL')} de ${vulns.length.toLocaleString('es-CL')}…`
+      if (end < vulns.length) await yieldToBrowser()
+    }
+    return processed
+  }
 
-  const buildChangeEvents = vulns => {
+  const buildChangeEvents = async vulns => {
     const events = []
 
-    vulns.forEach(vuln => {
+    for (let index = 0; index < vulns.length; index += 1) {
+      const vuln = vulns[index]
       const firstSeenMs = new Date(vuln.first_seen).getTime()
 
       if (
@@ -468,14 +512,18 @@ export default function useTimelineData({
           })
         }
       })
-    })
+      if ((index + 1) % PROCESS_BATCH_SIZE === 0) {
+        loadingMessage.value = `Construyendo eventos: ${(index + 1).toLocaleString('es-CL')} de ${vulns.length.toLocaleString('es-CL')}…`
+        if (index + 1 < vulns.length) await yieldToBrowser()
+      }
+    }
 
     return events
   }
 
-  const finalizeBuild = events => {
+  const finalizeBuild = async events => {
     changeEvents.value = [...events].sort((a, b) => a.ms - b.ms)
-    latestSnap.value = snapshotAt(rangeEndMs.value)
+    latestSnap.value = await snapshotAtAsync(rangeEndMs.value)
     hasBuilt.value = true
 
     return {
@@ -488,14 +536,16 @@ export default function useTimelineData({
       return { initialZoom: 0 }
     }
 
+    isBuilding = true
     resetBuildState()
 
     try {
+      loadingMessage.value = 'Procesando vulnerabilidades…'
+      await nextTick()
       const data = await fetchConnectionVulns()
       const filteredVulns = filterVulnerabilities(data)
 
-      filteredVulnsData.value =
-        processVulnerabilities(filteredVulns)
+      filteredVulnsData.value = await processVulnerabilities(filteredVulns)
 
       const { start, end } =
         computeRange(filteredVulnsData.value)
@@ -503,21 +553,24 @@ export default function useTimelineData({
       rangeStartMs.value = alignHour(start.getTime())
       rangeEndMs.value = end.getTime()
 
-      const events = buildChangeEvents(filteredVulnsData.value)
+      const events = await buildChangeEvents(filteredVulnsData.value)
 
-      return finalizeBuild(events)
+      return await finalizeBuild(events)
     } catch (error) {
       errorMessage.value =
         'No se pudo generar la línea de tiempo. Intenta nuevamente.'
 
       throw error
     } finally {
-      loading.value = false
+      isBuilding = false
+      loading.value = inFlightLoads.size > 0
+      if (!loading.value) loadingMessage.value = ''
     }
   }
 
   return {
     loading,
+    loadingMessage,
     hasBuilt,
     allSlots,
     paintedCount,

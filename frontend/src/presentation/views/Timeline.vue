@@ -32,7 +32,7 @@
 
     <!-- Si no se ha generado la vista, mostrar card vacía -->
     <div v-if="!hasBuilt" class="card empty-card">
-      <div v-if="loading" class="empty-center"><p>Escaneando historial...</p></div>
+      <div v-if="loading" class="empty-center"><p>{{ loadingMessage || 'Escaneando historial…' }}</p></div>
       <div v-else class="empty-center">
         <h3>Sin datos para mostrar</h3>
         <p>Selecciona filtros y presiona "Generar Vista".</p>
@@ -64,24 +64,35 @@ import TimelineFilters from './timeline/components/TimelineFilters.vue'
 import TimelineDetailModal from './timeline/components/TimelineDetailModal.vue'
 import TimelineGanttView from './timeline/components/TimelineCanvas.vue'
 
-const periods = [
-  { l: '2026', v: '2026' },
-  { l: 'Todo', v: 'all' }
-]
-
 const connections = ref([])
 const agentOpts = ref([])
 const vulnOpts = ref([])
+const connectionVulns = ref([])
 const selectedConnection = ref('')
 const selectedAgents = ref([])
 const selectedVulns = ref([])
-const period = ref('2026')
+const period = ref(String(new Date().getFullYear()))
 const customDate = ref(new Date().toISOString().split('T')[0])
 const errorBanner = ref('')
 
 const modalOpen = ref(false)
 const selectedEvent = ref(null)
-const currentTimelineYear = ref(2026)
+const currentTimelineYear = ref(new Date().getFullYear())
+const availableYears = computed(() => [...new Set(connectionVulns.value.flatMap(vuln => {
+  const years = []
+  const firstSeenYear = new Date(vuln.first_seen).getFullYear()
+  if (firstSeenYear >= 2000 && firstSeenYear <= new Date().getFullYear() + 1) years.push(firstSeenYear)
+  ;(vuln.history || []).forEach(item => {
+    const year = new Date(item.timestamp).getFullYear()
+    if (year >= 2000 && year <= new Date().getFullYear() + 1) years.push(year)
+  })
+  return years
+}))].sort((a, b) => b - a))
+const periods = computed(() => [
+  ...(availableYears.value.length ? availableYears.value : [new Date().getFullYear()])
+    .map(year => ({ l: String(year), v: String(year) })),
+  { l: 'Todo', v: 'all' }
+])
 
 const getConnectionName = () => {
   const found = connections.value.find(conn => String(conn.id) === String(selectedConnection.value))
@@ -90,12 +101,14 @@ const getConnectionName = () => {
 
 const {
   loading,
+  loadingMessage,
   hasBuilt,
   allSlots,
   errorMessage,
   warningMessage,
   build,
-  fetchConnectionVulns
+  fetchConnectionVulns,
+  invalidateCache
 } = useTimelineData({
   selectedConnection,
   selectedAgents,
@@ -157,32 +170,29 @@ const onConnectionChange = async () => {
   selectedVulns.value = []
   agentOpts.value = []
   vulnOpts.value = []
+  connectionVulns.value = []
   errorBanner.value = ''
-
-  if (!selectedConnection.value) return
-
-  try {
-    const data = await fetchConnectionVulns()
-    const agents = new Set()
-    const vulns = new Set()
-
-    data.forEach(vuln => {
-      if (vuln.agent_name) agents.add(vuln.agent_name)
-      if (vuln.cve_id) vulns.add(vuln.cve_id)
-    })
-
-    agentOpts.value = Array.from(agents).sort()
-    vulnOpts.value = Array.from(vulns).sort()
-  } catch (error) {
-    console.error(error)
-    errorBanner.value = 'No se pudieron cargar agentes y CVEs.'
-  }
+  invalidateCache()
+  period.value = String(new Date().getFullYear())
 }
 
 const buildTimeline = async () => {
   errorBanner.value = ''
   try {
+    if (!selectedConnection.value) return
     await build()
+    const data = await fetchConnectionVulns()
+    connectionVulns.value = data
+    agentOpts.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
+    vulnOpts.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
+    if (availableYears.value.length) {
+      const periodIsYear = /^\d{4}$/.test(period.value)
+      if (periodIsYear && !availableYears.value.includes(Number(period.value))) {
+        period.value = String(availableYears.value[0])
+        await build()
+      }
+      currentTimelineYear.value = Number(period.value) || availableYears.value[0]
+    }
   } catch (error) {
     console.error(error)
   }

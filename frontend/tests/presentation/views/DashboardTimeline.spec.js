@@ -189,18 +189,19 @@ describe('DashboardTimeline.vue', () => {
     await wrapper.find('[data-test="select-connection"]').trigger('click')
     await flushPromises()
 
-    expect(timelineMocks.fetchConnectionVulns).toHaveBeenCalledOnce()
+    expect(timelineMocks.fetchConnectionVulns).not.toHaveBeenCalled()
     expect(timelineMocks.invalidateCache).toHaveBeenCalledOnce()
 
     await wrapper.find('[data-test="select-period"]').trigger('click')
     await wrapper.find('[data-test="build"]').trigger('click')
     await flushPromises()
+    expect(timelineMocks.fetchConnectionVulns).toHaveBeenCalledOnce()
     expect(timelineMocks.build).toHaveBeenCalledOnce()
     expect(timelineMocks.setZoomLevel).toHaveBeenCalledWith({ slotHours: 12, label: '12h' })
     expect(timelineMocks.normalizeViewIndex).toHaveBeenCalled()
   })
 
-  it('muestra un error cuando no puede cargar el historial y no refresca sin conexión', async () => {
+  it('no descarga el historial al seleccionar conexión; espera a generar vista', async () => {
     timelineMocks.fetchConnectionVulns.mockRejectedValueOnce(new Error('offline'))
     const wrapper = mountTimeline()
 
@@ -209,6 +210,10 @@ describe('DashboardTimeline.vue', () => {
 
     await wrapper.find('[data-test="select-connection"]').trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('No se pudieron cargar los datos históricos de la conexión.')
+    expect(timelineMocks.fetchConnectionVulns).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-test="build"]').trigger('click')
+    await flushPromises()
+    expect(timelineMocks.fetchConnectionVulns).toHaveBeenCalledOnce()
   })
 })

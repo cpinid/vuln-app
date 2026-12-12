@@ -31,7 +31,7 @@
     <div v-if="warningMessage" class="status-banner status-warning">{{ warningMessage }}</div>
 
     <div v-if="!hasBuilt" class="card timeline-empty-card">
-      <p v-if="loading">Analizando historial de vulnerabilidades...</p>
+      <p v-if="loading">{{ loadingMessage || 'Analizando historial de vulnerabilidades…' }}</p>
       <template v-else>
         <h3>Sin datos para mostrar</h3>
         <p>Selecciona una conexión y presiona «Generar Vista».</p>
@@ -112,6 +112,7 @@ const ROWS_PER_PAGE = 100
 
 const {
   loading,
+  loadingMessage,
   hasBuilt,
   allSlots: timelineSlots,
   paintedCount,
@@ -151,7 +152,7 @@ const {
 } = navigation
 
 const availableYears = computed(() => {
-  const years = new Set([new Date().getFullYear()])
+  const years = new Set()
   connectionVulns.value.forEach(vuln => {
     const firstSeen = new Date(vuln.first_seen).getFullYear()
     if (firstSeen >= 2000 && firstSeen <= new Date().getFullYear() + 1) years.add(firstSeen)
@@ -165,7 +166,8 @@ const availableYears = computed(() => {
 })
 
 const periods = computed(() => [
-  ...availableYears.value.map(year => ({ l: String(year), v: String(year) })),
+  ...(availableYears.value.length ? availableYears.value : [new Date().getFullYear()])
+    .map(year => ({ l: String(year), v: String(year) })),
   { l: 'Todo', v: 'all' }
 ])
 
@@ -327,19 +329,8 @@ const onConnectionChange = async () => {
   errorMessage.value = ''
   warningMessage.value = ''
   invalidateCache()
-  if (!selectedConnection.value) return
-
-  try {
-    const data = await fetchConnectionVulns()
-    connectionVulns.value = data
-    agentOptions.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
-    vulnOptions.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
-    if (!availableYears.value.includes(Number(period.value)) && availableYears.value.length) {
-      period.value = String(availableYears.value[0])
-    }
-  } catch (error) {
-    errorMessage.value = 'No se pudieron cargar los datos históricos de la conexión.'
-  }
+  connectionVulns.value = []
+  period.value = String(new Date().getFullYear())
 }
 
 const setPeriod = value => {
@@ -347,8 +338,18 @@ const setPeriod = value => {
 }
 
 const buildTimeline = async () => {
+  if (!selectedConnection.value) return
   try {
-    const result = await build()
+    let result = await build()
+    // build() ya descargó el historial; esta lectura reutiliza su caché para filtros.
+    const data = await fetchConnectionVulns()
+    connectionVulns.value = data
+    agentOptions.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
+    vulnOptions.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
+    if (/^\d{4}$/.test(period.value) && availableYears.value.length && !availableYears.value.includes(Number(period.value))) {
+      period.value = String(availableYears.value[0])
+      result = await build()
+    }
     setZoomLevel(result.initialZoom)
     normalizeViewIndex()
   } catch (error) {

@@ -46,7 +46,7 @@
 
       <div class="canvas-info" v-if="yearLabel || activeZoom?.label">
         <span v-if="yearLabel" class="year-label">{{ yearLabel }}</span>
-        <span v-if="activeZoom?.label" class="zoom-badge">{{ activeZoom.label }}</span>
+        <span v-if="activeZoom?.label" class="zoom-badge">· {{ activeZoom.label }}</span>
       </div>
     </div>
 
@@ -171,6 +171,28 @@ const calcSpanStyle = (span) => {
 .canvas-nav-controls {
   display: flex;
   gap: 0.5rem;
+}
+
+.canvas-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.year-label,
+.zoom-badge {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.zoom-badge {
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
 }
 
 .btn-icon {
