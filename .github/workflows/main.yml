@@ -8,6 +8,22 @@ on:
   workflow_dispatch:
 
 jobs:
+  trivy-scan:
+    name: Trivy Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
   secret-scan:
     name: Secret scanning (Gitleaks)
     runs-on: ubuntu-latest
@@ -37,7 +53,7 @@ jobs:
 
   backend:
     name: Backend tests (pytest)
-    needs: [secret-scan]
+    needs: [trivy-scan, secret-scan]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +87,7 @@ jobs:
 
   frontend:
     name: Frontend tests (vitest)
-    needs: [secret-scan]
+    needs: [trivy-scan, secret-scan]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -132,6 +148,7 @@ jobs:
     needs: [backend, frontend, sonar]
     steps:
       - name: Login to Docker registry
+        if: github.ref_name == 'main'
         uses: docker/login-action@v4
         with:
           registry: ${{ secrets.DOCKER_REGISTRY_URL }}
@@ -148,14 +165,14 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           file: ./docker/backend.Dockerfile
-          push: true
+          push: ${{ github.ref_name == 'main' }}
           tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-back:latest
 
       - name: Build and push frontend
         uses: docker/build-push-action@v7
         with:
           file: ./docker/frontend.Dockerfile
-          push: true
+          push: ${{ github.ref_name == 'main' }}
           tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-front:latest
 
   # deployment:

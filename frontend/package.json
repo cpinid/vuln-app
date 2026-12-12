@@ -13,8 +13,9 @@
   "dependencies": {
     "axios": "^1.13.6",
     "jose": "^6.2.13",
+    "picomatch": "^4.0.7",
     "sweetalert2": "^11.26.21",
-    "vue": "^3.5.25",
+    "vue": "^3.5.47",
     "vue-router": "^5.0.3"
   },
   "devDependencies": {
