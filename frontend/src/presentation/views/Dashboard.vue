@@ -119,7 +119,7 @@
     </div>
 
     <section v-if="activeView === 'timeline'" id="timeline-panel" role="tabpanel" aria-labelledby="timeline-tab">
-      <DashboardTimeline :connections="connections" :initial-connection-id="filters.connection_id" auto-load />
+      <DashboardTimeline :connections="connections" />
     </section>
 
     <!-- Indicador de Carga -->
