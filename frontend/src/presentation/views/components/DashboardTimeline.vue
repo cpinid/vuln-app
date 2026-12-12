@@ -14,16 +14,15 @@
       :selected-connection="selectedConnection"
       :selected-agents="selectedAgents"
       :selected-vulns="selectedVulns"
-      :period="period"
-      :periods="periods"
-      :custom-date="customDate"
+      :date-from="dateFrom"
+      :date-to="dateTo"
       :loading="loading"
       @update:selected-connection="selectedConnection = $event"
       @update:selected-agents="selectedAgents = $event"
       @update:selected-vulns="selectedVulns = $event"
-      @update:custom-date="customDate = $event"
+      @update:date-from="dateFrom = $event"
+      @update:date-to="dateTo = $event"
       @connection-change="onConnectionChange"
-      @set-period="setPeriod"
       @build="buildTimeline"
     />
 
@@ -40,7 +39,7 @@
 
     <div v-else-if="timelineSlots.length === 0 && timelineRows.length === 0" class="card timeline-empty-card">
       <h3>No hay actividad histórica en el período seleccionado</h3>
-      <p>Prueba con «Todo» o selecciona otro año.</p>
+      <p>Amplía el rango de fechas e inténtalo nuevamente.</p>
     </div>
 
     <template v-else>
@@ -92,6 +91,7 @@ import TimelineKpiStrip from '../timeline/components/TimelineKpiStrip.vue'
 import TimelineDetailModal from '../timeline/components/TimelineDetailModal.vue'
 import TimelineGanttView from '../timeline/components/TimelineCanvas.vue'
 import { fmtYear } from '../timeline/timelineFormatters'
+import timelineService from '../../../application/services/timelineService'
 
 const props = defineProps({
   connections: { type: Array, required: true }
@@ -103,8 +103,10 @@ const selectedVulns = ref([])
 const agentOptions = ref([])
 const vulnOptions = ref([])
 const connectionVulns = shallowRef([])
-const period = ref(String(new Date().getFullYear()))
-const customDate = ref(new Date().toISOString().slice(0, 10))
+const today = new Date()
+const todayInput = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+const dateFrom = ref(`${today.getFullYear()}-01-01`)
+const dateTo = ref(todayInput)
 const modalOpen = ref(false)
 const selectedEvent = ref(null)
 const timelinePage = ref(1)
@@ -122,13 +124,15 @@ const {
   filteredVulnsData,
   build,
   fetchConnectionVulns,
-  invalidateCache
+  invalidateCache,
+  exportSavedView,
+  restoreSavedView
 } = useTimelineData({
   selectedConnection,
   selectedAgents,
   selectedVulns,
-  period,
-  customDate,
+  dateFrom,
+  dateTo,
   getConnectionName: () => props.connections.find(
     connection => String(connection.id) === String(selectedConnection.value)
   )?.name || ''
@@ -151,29 +155,8 @@ const {
   normalizeViewIndex
 } = navigation
 
-const availableYears = computed(() => {
-  const years = new Set()
-  connectionVulns.value.forEach(vuln => {
-    const firstSeen = new Date(vuln.first_seen).getFullYear()
-    if (firstSeen >= 2000 && firstSeen <= new Date().getFullYear() + 1) years.add(firstSeen)
-    const history = Array.isArray(vuln.history) ? vuln.history : []
-    history.forEach(item => {
-      const year = new Date(item.timestamp).getFullYear()
-      if (year >= 2000 && year <= new Date().getFullYear() + 1) years.add(year)
-    })
-  })
-  return Array.from(years).sort((a, b) => b - a)
-})
-
-const periods = computed(() => [
-  ...(availableYears.value.length ? availableYears.value : [new Date().getFullYear()])
-    .map(year => ({ l: String(year), v: String(year) })),
-  { l: 'Todo', v: 'all' }
-])
-
 const displayYear = computed(() => {
-  if (/^\d{4}$/.test(String(period.value))) return Number(period.value)
-  return availableYears.value[0] || new Date().getFullYear()
+  return Number(dateFrom.value.slice(0, 4)) || new Date().getFullYear()
 })
 
 const visibleSlots = computed(() => timelineSlots.value.slice(
@@ -330,25 +313,43 @@ const onConnectionChange = async () => {
   warningMessage.value = ''
   invalidateCache()
   connectionVulns.value = []
-  period.value = String(new Date().getFullYear())
-}
-
-const setPeriod = value => {
-  period.value = value
 }
 
 const buildTimeline = async () => {
   if (!selectedConnection.value) return
   try {
-    let result = await build()
-    // build() ya descargó el historial; esta lectura reutiliza su caché para filtros.
-    const data = await fetchConnectionVulns()
-    connectionVulns.value = data
-    agentOptions.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
-    vulnOptions.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
-    if (/^\d{4}$/.test(period.value) && availableYears.value.length && !availableYears.value.includes(Number(period.value))) {
-      period.value = String(availableYears.value[0])
+    const filters = {
+      dateFrom: dateFrom.value,
+      dateTo: dateTo.value,
+      agents: selectedAgents.value,
+      vulnerabilities: selectedVulns.value
+    }
+    const key = timelineService.filterKey(filters)
+    let result
+    let cacheHit = false
+    try {
+      const cached = await timelineService.getSavedView(selectedConnection.value, key)
+      result = await restoreSavedView(cached.data.payload)
+      agentOptions.value = cached.data.payload.agentOptions || []
+      vulnOptions.value = cached.data.payload.vulnOptions || []
+      cacheHit = true
+    } catch {
       result = await build()
+    }
+    if (!cacheHit) {
+      const data = await fetchConnectionVulns()
+      connectionVulns.value = data
+      agentOptions.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
+      vulnOptions.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
+      try {
+        await timelineService.saveView(selectedConnection.value, key, {
+          ...exportSavedView(),
+          agentOptions: agentOptions.value,
+          vulnOptions: vulnOptions.value
+        })
+      } catch (error) {
+        console.warn('No se pudo guardar la vista procesada', error)
+      }
     }
     setZoomLevel(result.initialZoom)
     normalizeViewIndex()

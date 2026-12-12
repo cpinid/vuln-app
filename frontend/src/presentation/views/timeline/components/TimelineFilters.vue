@@ -53,29 +53,18 @@
         </div>
       </div>
 
-      <div class="f-group">
-        <span class="f-label" id="tf-period-label">Periodo</span>
-        <div class="chip-row" role="group" aria-labelledby="tf-period-label">
-          <button
-            v-for="periodOption in periods"
-            :key="periodOption.v"
-            type="button"
-            class="chip"
-            :class="{ on: period === periodOption.v }"
-            @click="emit('set-period', periodOption.v)"
-          >
-            {{ periodOption.l }}
-          </button>
+      <div class="f-group date-range-group">
+        <span class="f-label">Rango de fechas</span>
+        <div class="date-range-inputs">
+          <label for="tf-date-from">Desde</label>
+          <input id="tf-date-from" type="date" v-model="dateFromModel" class="filter-input">
+          <label for="tf-date-to">Hasta</label>
+          <input id="tf-date-to" type="date" :min="dateFrom" v-model="dateToModel" class="filter-input">
         </div>
       </div>
 
-      <div class="f-group" v-if="period === 'day'">
-        <label for="tf-date">Día</label>
-        <input id="tf-date" type="date" v-model="customDateModel" class="filter-input">
-      </div>
-
       <div class="f-group f-action">
-        <button class="btn btn-primary" @click="emit('build')" :disabled="!selectedConnection || loading">
+        <button class="btn btn-primary" @click="emit('build')" :disabled="!selectedConnection || !dateFrom || !dateTo || dateFrom > dateTo || loading">
           {{ loading ? 'Analizando...' : 'Generar Vista' }}
         </button>
       </div>
@@ -93,9 +82,8 @@ const props = defineProps({
   selectedConnection: { type: [String, Number], default: '' },
   selectedAgents: { type: Array, required: true },
   selectedVulns: { type: Array, required: true },
-  period: { type: String, required: true },
-  periods: { type: Array, required: true },
-  customDate: { type: String, required: true },
+  dateFrom: { type: String, required: true },
+  dateTo: { type: String, required: true },
   loading: { type: Boolean, default: false }
 })
 
@@ -103,9 +91,9 @@ const emit = defineEmits([
   'update:selectedConnection',
   'update:selectedAgents',
   'update:selectedVulns',
-  'update:customDate',
+  'update:dateFrom',
+  'update:dateTo',
   'connection-change',
-  'set-period',
   'build'
 ])
 
@@ -127,9 +115,14 @@ const selectedVulnsModel = computed({
   set: value => emit('update:selectedVulns', value)
 })
 
-const customDateModel = computed({
-  get: () => props.customDate,
-  set: value => emit('update:customDate', value)
+const dateFromModel = computed({
+  get: () => props.dateFrom,
+  set: value => emit('update:dateFrom', value)
+})
+
+const dateToModel = computed({
+  get: () => props.dateTo,
+  set: value => emit('update:dateTo', value)
 })
 
 const search = reactive({ agent: '', vuln: '' })
@@ -203,9 +196,19 @@ onBeforeUnmount(() => {
 
 .filter-row { 
   display: grid; 
-  grid-template-columns: 1.2fr 1fr 1fr 1fr auto; 
+  grid-template-columns: 1.2fr 1fr 1fr 1.6fr auto;
   align-items: stretch; 
 }
+
+.date-range-inputs {
+  display: grid;
+  grid-template-columns: auto minmax(115px, 1fr) auto minmax(115px, 1fr);
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.date-range-inputs label { margin: 0; }
+.date-range-inputs .filter-input { min-width: 0; padding-inline: 0.45rem; }
 
 .f-group { 
   display: flex; 
@@ -347,5 +350,10 @@ onBeforeUnmount(() => {
 @media (max-width: 1100px) {
   .filter-row { grid-template-columns: 1fr 1fr; }
   .f-group { border-right: none; border-bottom: 1px solid var(--border); }
+}
+
+@media (max-width: 600px) {
+  .filter-row { grid-template-columns: 1fr; }
+  .date-range-inputs { grid-template-columns: auto minmax(0, 1fr); }
 }
 </style>

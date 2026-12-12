@@ -16,55 +16,10 @@ const startOfLocalDay = ms => {
   return date.getTime()
 }
 
-const initialZoomForPeriod = period => {
-  if (period === '7d') return 2
-  if (period === '24h') return 4
-  if (period === 'day') return 5
-  return 0
-}
-
-const rangeForPeriod = (selectedPeriod, vulns, customDate, now) => {
-  if (/^\d{4}$/.test(selectedPeriod)) {
-    const year = Number(selectedPeriod)
-    return {
-      start: new Date(year, 0, 1, 0, 0, 0, 0),
-      end: new Date(year, 11, 31, 23, 59, 59, 999)
-    }
-  }
-
-  const relativeDays = { '24h': 1, '7d': 7, '30d': 30 }
-  if (relativeDays[selectedPeriod]) {
-    return {
-      start: new Date(now.getTime() - relativeDays[selectedPeriod] * DAY_MS),
-      end: now
-    }
-  }
-
-  if (selectedPeriod === 'day') {
-    return {
-      start: new Date(`${customDate}T00:00:00`),
-      end: new Date(`${customDate}T23:59:59.999`)
-    }
-  }
-
-  if (selectedPeriod === 'all') {
-    const timestamps = []
-    vulns.forEach(vuln => {
-      const firstSeen = new Date(vuln.first_seen).getTime()
-      if (isValidTimelineTime(firstSeen)) timestamps.push(firstSeen)
-      ;(vuln.historySorted || vuln.history || []).forEach(event => {
-        const timestamp = new Date(event.timestamp).getTime()
-        if (isValidTimelineTime(timestamp)) timestamps.push(timestamp)
-      })
-    })
-    const earliest = timestamps.length
-      ? Math.min(...timestamps)
-      : Math.max(MIN_TIMELINE_MS, new Date(now.getFullYear(), 0, 1).getTime())
-    return { start: new Date(earliest), end: now }
-  }
-
-  return { start: new Date(0), end: now }
-}
+const rangeForDates = (dateFrom, dateTo, now) => ({
+  start: new Date(`${dateFrom}T00:00:00`),
+  end: new Date(`${dateTo}T23:59:59.999`)
+})
 
 const getPageProgress = (pageLength, dataLength, expectedTotal) => {
   if (pageLength === 0) return { done: true, truncated: false }
@@ -116,8 +71,8 @@ export default function useTimelineData({
   selectedConnection,
   selectedAgents,
   selectedVulns,
-  period,
-  customDate,
+  dateFrom,
+  dateTo,
   activeZoom,
   getConnectionName
 } = {}) {
@@ -149,9 +104,9 @@ export default function useTimelineData({
     return (val && typeof val.slotHours === 'number') ? val : defaultZoom
   })
 
-  const computeRange = vulns => {
+  const computeRange = () => {
     const now = new Date()
-    return rangeForPeriod(String(period.value), vulns, customDate.value, now)
+    return rangeForDates(dateFrom.value, dateTo.value, now)
   }
 
   const getVulnerabilityStateAtTime = (vuln, ms) => {
@@ -521,13 +476,13 @@ export default function useTimelineData({
     return events
   }
 
-  const finalizeBuild = async events => {
+  const finalizeBuild = async (events, cachedSnapshot = null) => {
     changeEvents.value = [...events].sort((a, b) => a.ms - b.ms)
-    latestSnap.value = await snapshotAtAsync(rangeEndMs.value)
+    latestSnap.value = cachedSnapshot || await snapshotAtAsync(rangeEndMs.value)
     hasBuilt.value = true
 
     return {
-      initialZoom: initialZoomForPeriod(period.value)
+      initialZoom: 0
     }
   }
 
@@ -548,7 +503,7 @@ export default function useTimelineData({
       filteredVulnsData.value = await processVulnerabilities(filteredVulns)
 
       const { start, end } =
-        computeRange(filteredVulnsData.value)
+        computeRange()
 
       rangeStartMs.value = alignHour(start.getTime())
       rangeEndMs.value = end.getTime()
@@ -561,6 +516,56 @@ export default function useTimelineData({
         'No se pudo generar la línea de tiempo. Intenta nuevamente.'
 
       throw error
+    } finally {
+      isBuilding = false
+      loading.value = inFlightLoads.size > 0
+      if (!loading.value) loadingMessage.value = ''
+    }
+  }
+
+  const exportSavedView = () => {
+    const vulnerabilityIndexes = new Map(filteredVulnsData.value.map((vuln, index) => [vuln, index]))
+    return {
+      filteredVulnsData: filteredVulnsData.value,
+      rangeStartMs: rangeStartMs.value,
+      rangeEndMs: rangeEndMs.value,
+      events: changeEvents.value.map(event => [
+        event.ms,
+        event.kind,
+        vulnerabilityIndexes.get(event.vulnerability),
+        event.at,
+        event.label,
+        event.source
+      ]),
+      latestSnap: {
+        total: latestSnap.value.total,
+        pending: latestSnap.value.pending,
+        resolved: latestSnap.value.resolved
+      }
+    }
+  }
+
+  const restoreSavedView = async payload => {
+    if (!payload || !Array.isArray(payload.filteredVulnsData) || !Array.isArray(payload.events) || !payload.rangeStartMs || !payload.rangeEndMs) {
+      throw new Error('La vista guardada no tiene un formato válido')
+    }
+    isBuilding = true
+    resetBuildState()
+    try {
+      filteredVulnsData.value = payload.filteredVulnsData
+      rangeStartMs.value = payload.rangeStartMs
+      rangeEndMs.value = payload.rangeEndMs
+      loadingMessage.value = 'Cargando vista guardada…'
+      await nextTick()
+      const events = payload.events.map(([ms, kind, vulnerabilityIndex, at, label, source]) => ({
+        ms,
+        kind,
+        vulnerability: filteredVulnsData.value[vulnerabilityIndex],
+        at,
+        label,
+        source
+      })).filter(event => event.vulnerability)
+      return await finalizeBuild(events, payload.latestSnap || null)
     } finally {
       isBuilding = false
       loading.value = inFlightLoads.size > 0
@@ -581,6 +586,8 @@ export default function useTimelineData({
     build,
     fetchConnectionVulns,
     snapshotAt,
-    invalidateCache
+    invalidateCache,
+    exportSavedView,
+    restoreSavedView
   }
 }

@@ -17,16 +17,15 @@
       :selected-connection="selectedConnection"
       :selected-agents="selectedAgents"
       :selected-vulns="selectedVulns"
-      :period="period"
-      :periods="periods"
-      :custom-date="customDate"
+      :date-from="dateFrom"
+      :date-to="dateTo"
       :loading="loading"
       @update:selected-connection="selectedConnection = $event"
       @update:selected-agents="selectedAgents = $event"
       @update:selected-vulns="selectedVulns = $event"
-      @update:custom-date="customDate = $event"
+      @update:date-from="dateFrom = $event"
+      @update:date-to="dateTo = $event"
       @connection-change="onConnectionChange"
-      @set-period="setPeriod"
       @build="buildTimeline"
     />
 
@@ -71,29 +70,15 @@ const connectionVulns = ref([])
 const selectedConnection = ref('')
 const selectedAgents = ref([])
 const selectedVulns = ref([])
-const period = ref(String(new Date().getFullYear()))
-const customDate = ref(new Date().toISOString().split('T')[0])
+const today = new Date()
+const todayInput = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+const dateFrom = ref(`${today.getFullYear()}-01-01`)
+const dateTo = ref(todayInput)
 const errorBanner = ref('')
 
 const modalOpen = ref(false)
 const selectedEvent = ref(null)
 const currentTimelineYear = ref(new Date().getFullYear())
-const availableYears = computed(() => [...new Set(connectionVulns.value.flatMap(vuln => {
-  const years = []
-  const firstSeenYear = new Date(vuln.first_seen).getFullYear()
-  if (firstSeenYear >= 2000 && firstSeenYear <= new Date().getFullYear() + 1) years.push(firstSeenYear)
-  ;(vuln.history || []).forEach(item => {
-    const year = new Date(item.timestamp).getFullYear()
-    if (year >= 2000 && year <= new Date().getFullYear() + 1) years.push(year)
-  })
-  return years
-}))].sort((a, b) => b - a))
-const periods = computed(() => [
-  ...(availableYears.value.length ? availableYears.value : [new Date().getFullYear()])
-    .map(year => ({ l: String(year), v: String(year) })),
-  { l: 'Todo', v: 'all' }
-])
-
 const getConnectionName = () => {
   const found = connections.value.find(conn => String(conn.id) === String(selectedConnection.value))
   return found?.name || ''
@@ -113,8 +98,8 @@ const {
   selectedConnection,
   selectedAgents,
   selectedVulns,
-  period,
-  customDate,
+  dateFrom,
+  dateTo,
   getConnectionName
 })
 
@@ -161,10 +146,6 @@ const yearLabel = computed(() => {
   return start === end ? start : `${start} - ${end}`
 })
 
-const setPeriod = value => {
-  period.value = value
-}
-
 const onConnectionChange = async () => {
   selectedAgents.value = []
   selectedVulns.value = []
@@ -173,7 +154,6 @@ const onConnectionChange = async () => {
   connectionVulns.value = []
   errorBanner.value = ''
   invalidateCache()
-  period.value = String(new Date().getFullYear())
 }
 
 const buildTimeline = async () => {
@@ -185,14 +165,7 @@ const buildTimeline = async () => {
     connectionVulns.value = data
     agentOpts.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
     vulnOpts.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
-    if (availableYears.value.length) {
-      const periodIsYear = /^\d{4}$/.test(period.value)
-      if (periodIsYear && !availableYears.value.includes(Number(period.value))) {
-        period.value = String(availableYears.value[0])
-        await build()
-      }
-      currentTimelineYear.value = Number(period.value) || availableYears.value[0]
-    }
+    currentTimelineYear.value = Number(dateFrom.value.slice(0, 4)) || new Date().getFullYear()
   } catch (error) {
     console.error(error)
   }
@@ -226,9 +199,8 @@ defineExpose({
   selectedConnection,
   selectedAgents,
   selectedVulns,
-  period,
-  periods,
-  customDate,
+  dateFrom,
+  dateTo,
   modalOpen,
   selectedEvent,
   agentOpts,
@@ -236,7 +208,6 @@ defineExpose({
   errorBanner,
   hasBuilt,
   yearLabel,
-  setPeriod,
   onConnectionChange,
   buildTimeline,
   openModalFromGantt

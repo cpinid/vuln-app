@@ -9,6 +9,7 @@ from sqlalchemy.sql import func
 from app.db import get_db
 from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
+from app.models.savedTimelineView import SavedTimelineView
 from app.schemas.wazuhSchema import WazuhConnectionRequest, WazuhConnectionResponse
 from app.services import dbService
 from app.services.authService import get_current_user
@@ -178,6 +179,7 @@ def sync_connection(
         group_count, agent_count = sync_agents_and_groups(db, conn)
         raw_vulns = fetch_all_vulns(conn.indexer_url, conn.indexer_user, decrypt(conn.indexer_password))
         count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
+        db.query(SavedTimelineView).filter_by(connection_id=conn.id).delete(synchronize_session=False)
         # Confirmar todo junto; los servicios anteriores solo hicieron flush.
         db.commit()
     except (requests.exceptions.RequestException, InvalidError) as exc:
