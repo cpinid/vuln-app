@@ -49,10 +49,16 @@
         :painted-count="paintedCount"
         :latest-snap="latestSnap"
       />
+      <div v-if="timelineRows.length" class="timeline-row-pager">
+        <span>Mostrando {{ rowStart + 1 }}–{{ rowEnd }} de {{ timelineRows.length }} registros</span>
+        <button type="button" class="btn" :disabled="timelinePage <= 1" @click="timelinePage--">Anterior</button>
+        <span>Página {{ timelinePage }} de {{ timelinePageCount }}</span>
+        <button type="button" class="btn" :disabled="timelinePage >= timelinePageCount" @click="timelinePage++">Siguiente</button>
+      </div>
       <TimelineGanttView
         :all-slots="timelineSlots"
         :visible-slots="visibleSlots"
-        :items="timelineRows"
+        :items="visibleTimelineRows"
         :year="displayYear"
         :year-label="yearLabel"
         :active-zoom="activeZoom"
@@ -78,7 +84,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import useTimelineData from '../timeline/useTimelineData'
 import useTimelineNavigation from '../timeline/useTimelineNavigation'
 import TimelineFilters from '../timeline/components/TimelineFilters.vue'
@@ -96,11 +102,13 @@ const selectedAgents = ref([])
 const selectedVulns = ref([])
 const agentOptions = ref([])
 const vulnOptions = ref([])
-const connectionVulns = ref([])
+const connectionVulns = shallowRef([])
 const period = ref(String(new Date().getFullYear()))
 const customDate = ref(new Date().toISOString().slice(0, 10))
 const modalOpen = ref(false)
 const selectedEvent = ref(null)
+const timelinePage = ref(1)
+const ROWS_PER_PAGE = 100
 
 const {
   loading,
@@ -146,11 +154,11 @@ const availableYears = computed(() => {
   const years = new Set([new Date().getFullYear()])
   connectionVulns.value.forEach(vuln => {
     const firstSeen = new Date(vuln.first_seen).getFullYear()
-    if (!Number.isNaN(firstSeen)) years.add(firstSeen)
+    if (firstSeen >= 2000 && firstSeen <= new Date().getFullYear() + 1) years.add(firstSeen)
     const history = Array.isArray(vuln.history) ? vuln.history : []
     history.forEach(item => {
       const year = new Date(item.timestamp).getFullYear()
-      if (!Number.isNaN(year)) years.add(year)
+      if (year >= 2000 && year <= new Date().getFullYear() + 1) years.add(year)
     })
   })
   return Array.from(years).sort((a, b) => b - a)
@@ -176,12 +184,16 @@ watch(timelineSlots, normalizeViewIndex)
 const getTimelineEvents = vuln => {
   const events = []
   const firstSeenMs = new Date(vuln.first_seen || vuln.detected_at).getTime()
-  if (!Number.isNaN(firstSeenMs)) events.push({ ms: firstSeenMs, action: 'DETECTED' })
+  if (firstSeenMs >= Date.UTC(2000, 0, 1) && firstSeenMs <= Date.now() + 86400000) {
+    events.push({ ms: firstSeenMs, action: 'DETECTED' })
+  }
 
   vuln.historySorted.forEach(item => {
     const ms = new Date(item.timestamp).getTime()
     const isTimelineAction = ['DETECTED', 'REOPENED', 'RESOLVED'].includes(item.action)
-    if (!Number.isNaN(ms) && isTimelineAction) events.push({ ms, action: item.action })
+    if (ms >= Date.UTC(2000, 0, 1) && ms <= Date.now() + 86400000 && isTimelineAction) {
+      events.push({ ms, action: item.action })
+    }
   })
 
   return events.sort((a, b) => a.ms - b.ms)
@@ -293,6 +305,12 @@ const timelineRows = computed(() => {
     .sort((a, b) => a.cve.localeCompare(b.cve) || String(a.key).localeCompare(String(b.key)))
 })
 
+const timelinePageCount = computed(() => Math.max(1, Math.ceil(timelineRows.value.length / ROWS_PER_PAGE)))
+const rowStart = computed(() => (timelinePage.value - 1) * ROWS_PER_PAGE)
+const rowEnd = computed(() => Math.min(rowStart.value + ROWS_PER_PAGE, timelineRows.value.length))
+const visibleTimelineRows = computed(() => timelineRows.value.slice(rowStart.value, rowEnd.value))
+watch(timelineRows, () => { timelinePage.value = 1 })
+
 const yearLabel = computed(() => {
   if (!timelineSlots.value.length) return String(displayYear.value)
   const years = timelineSlots.value.map(slot => fmtYear(slot.startMs))
@@ -398,6 +416,16 @@ defineExpose({ refresh })
   align-items: center;
   text-align: center;
   color: var(--text-muted);
+}
+
+.timeline-row-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
 }
 
 .status-banner {

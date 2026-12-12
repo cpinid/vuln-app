@@ -165,6 +165,25 @@ describe('DashboardTimeline.vue', () => {
     expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toContain('CVE-2026-0001')
   })
 
+  it('renderiza las filas del Gantt por páginas para no montar miles de nodos a la vez', async () => {
+    timelineMocks.vulns = Array.from({ length: 105 }, (_, index) => createVulnerability({
+      id: index + 1,
+      cve_id: `CVE-2026-${String(index + 1).padStart(4, '0')}`
+    }))
+    const wrapper = mountTimeline()
+    const gantt = wrapper.findComponent(GanttStub)
+
+    expect(gantt.props('items')).toHaveLength(100)
+    expect(wrapper.text()).toContain('Mostrando 1–100 de 105 registros')
+
+    const nextButton = wrapper.findAll('button').find(button => button.text() === 'Siguiente')
+    await nextButton.trigger('click')
+    await nextTick()
+
+    expect(gantt.props('items')).toHaveLength(5)
+    expect(wrapper.text()).toContain('Mostrando 101–105 de 105 registros')
+  })
+
   it('carga las opciones de filtros y delega la construcción y la navegación', async () => {
     const wrapper = mountTimeline()
     await wrapper.find('[data-test="select-connection"]').trigger('click')

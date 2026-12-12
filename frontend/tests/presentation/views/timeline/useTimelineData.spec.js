@@ -381,9 +381,42 @@ describe('useTimelineData', () => {
       const result = await timeline.build()
       expect(result.initialZoom).toBe(2)
     })
+
+    it('ignores corrupt dates when building the all-time range', async () => {
+      vulnService.getVulns.mockResolvedValueOnce({
+        data: [{
+          id: 44,
+          first_seen: '1175-01-01T00:00:00Z',
+          last_seen: '1175-01-02T00:00:00Z',
+          status: 'RESOLVED',
+          history: [{ timestamp: '1175-01-01T00:00:00Z', action: 'DETECTED' }]
+        }]
+      })
+      const allTimeTimeline = useTimelineData({ ...defaultProps, period: ref('all') })
+
+      await allTimeTimeline.build()
+
+      expect(allTimeTimeline.allSlots.value).toEqual([])
+      expect(allTimeTimeline.latestSnap.value.total).toBe(0)
+    })
   })
 
   describe('fetchConnectionVulns function', () => {
+    it('deduplicates overlapping history downloads for the same connection', async () => {
+      vulnService.getVulns.mockResolvedValueOnce({
+        data: mockVulnData,
+        headers: { 'x-total-count': String(mockVulnData.length) }
+      })
+
+      const [first, second] = await Promise.all([
+        timeline.fetchConnectionVulns(),
+        timeline.fetchConnectionVulns()
+      ])
+
+      expect(vulnService.getVulns).toHaveBeenCalledOnce()
+      expect(first).toEqual(second)
+    })
+
     it('sets warning when limit is reached', async () => {
       const largeData = Array.from({ length: 500 }, (_, i) => ({
         id: i,

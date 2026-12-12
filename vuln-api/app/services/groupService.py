@@ -25,7 +25,11 @@ def get_all_groups(db: Session) -> dict[int, GroupResponse]:
 
     group_list = {}
     for group in groups:
-        conn = conn_names[group.connection_id]
+        # Los datos históricos pueden contener grupos huérfanos de conexiones
+        # eliminadas antes de que existiera la limpieza en cascada.
+        conn = conn_names.get(group.connection_id)
+        if conn is None:
+            continue
         group_list[group.id] = (
             GroupResponse(id=group.id, name=group.group_name, connection=conn, agent_count=group.agent_count))
     return group_list

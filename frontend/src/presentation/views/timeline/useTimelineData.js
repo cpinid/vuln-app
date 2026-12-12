@@ -1,9 +1,12 @@
 
-import { computed, ref, unref } from 'vue'
+import { computed, ref, shallowRef, unref } from 'vue'
 import vulnService from '../../../application/services/vulnService'
 import { DAY_MS, HOUR_MS, alignHour, fmtDDMM, fmtHour, fmtYear } from './timelineFormatters'
 
 const LIMIT = 500
+const MIN_TIMELINE_MS = Date.UTC(2000, 0, 1)
+const isValidTimelineTime = ms =>
+  Number.isFinite(ms) && ms >= MIN_TIMELINE_MS && ms <= Date.now() + DAY_MS
 
 const startOfLocalDay = ms => {
   const date = new Date(ms)
@@ -43,12 +46,18 @@ const rangeForPeriod = (selectedPeriod, vulns, customDate, now) => {
   }
 
   if (selectedPeriod === 'all') {
-    const timestamps = vulns
-      .map(vuln => new Date(vuln.first_seen).getTime())
-      .filter(ms => !Number.isNaN(ms))
+    const timestamps = []
+    vulns.forEach(vuln => {
+      const firstSeen = new Date(vuln.first_seen).getTime()
+      if (isValidTimelineTime(firstSeen)) timestamps.push(firstSeen)
+      ;(vuln.historySorted || vuln.history || []).forEach(event => {
+        const timestamp = new Date(event.timestamp).getTime()
+        if (isValidTimelineTime(timestamp)) timestamps.push(timestamp)
+      })
+    })
     const earliest = timestamps.length
       ? Math.min(...timestamps)
-      : new Date(now.getFullYear(), 0, 1).getTime()
+      : Math.max(MIN_TIMELINE_MS, new Date(now.getFullYear(), 0, 1).getTime())
     return { start: new Date(earliest), end: now }
   }
 
@@ -111,7 +120,7 @@ export default function useTimelineData({
 } = {}) {
   const loading = ref(false)
   const hasBuilt = ref(false)
-  const filteredVulnsData = ref([])
+  const filteredVulnsData = shallowRef([])
   const changeEvents = ref([])
   const latestSnap = ref({ total: 0, pending: 0, resolved: 0 })
   const rangeStartMs = ref(0)
@@ -122,10 +131,11 @@ export default function useTimelineData({
 
   // Caché por conexión: la carga de opciones de filtros y la generación
   // de la vista reutilizan el mismo conjunto histórico.
-  const connectionData = ref([])
+  const connectionData = shallowRef([])
   const cachedConnectionId = ref(null)
   const hasConnectionCache = ref(false)
   const connectionDataTruncated = ref(false)
+  const inFlightLoads = new Map()
 
   const defaultZoom = { slotHours: 24, label: '1d' }
 
@@ -139,27 +149,16 @@ export default function useTimelineData({
     return rangeForPeriod(String(period.value), vulns, customDate.value, now)
   }
 
-  const summarizeChanges = (startMs, endMs) => {
-    let hasDetection = false
-    let hasResolution = false
-
-    for (const event of changeEvents.value) {
-      if (event.ms < startMs) continue
-      if (event.ms > endMs) break
-
-      if (event.kind === 'detection') hasDetection = true
-      if (event.kind === 'resolution') hasResolution = true
-
-      if (hasDetection && hasResolution) break
-    }
-
-    return { hasDetection, hasResolution }
-  }
-
   const getVulnerabilityStateAtTime = (vuln, ms) => {
     const firstSeenMs = new Date(vuln.first_seen).getTime()
+    const hasUsableFirstSeen = isValidTimelineTime(firstSeenMs)
+    const firstDetection = vuln.historySorted.find(
+      item => ['DETECTED', 'REOPENED'].includes(item.action)
+    )
+    const firstDetectionMs = firstDetection ? new Date(firstDetection.timestamp).getTime() : NaN
+    const hasUsableDetectionHistory = isValidTimelineTime(firstDetectionMs)
 
-    if (Number.isNaN(firstSeenMs) || firstSeenMs > ms) {
+    if ((!hasUsableFirstSeen && (!hasUsableDetectionHistory || firstDetectionMs > ms)) || (hasUsableFirstSeen && firstSeenMs > ms)) {
       return null
     }
 
@@ -247,97 +246,12 @@ export default function useTimelineData({
     return snapshot
   }
 
-  const getTimelineEventInSlot = (vuln, startMs, endMs) => {
-    const candidates = []
-    const firstSeenMs = new Date(vuln.first_seen).getTime()
-
-    if (
-      !Number.isNaN(firstSeenMs) &&
-      firstSeenMs >= startMs &&
-      firstSeenMs <= endMs
-    ) {
-      candidates.push({
-        at: vuln.first_seen,
-        label: 'DETECTED_APP',
-        source: 'first_seen'
-      })
-    }
-
-    for (const historyItem of vuln.historySorted) {
-      const historyMs = new Date(historyItem.timestamp).getTime()
-
-      if (
-        Number.isNaN(historyMs) ||
-        historyMs < startMs ||
-        historyMs > endMs
-      ) {
-        continue
-      }
-
-      if (['DETECTED', 'REOPENED', 'RESOLVED'].includes(historyItem.action)) {
-        candidates.push({
-          at: historyItem.timestamp,
-          label: historyItem.action,
-          source: 'history'
-        })
-      }
-    }
-
-    if (!candidates.length) return null
-
-    candidates.sort(
-      (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()
-    )
-
-    return candidates[0]
-  }
-
   const getSlotType = summary => {
     if (summary.hasDetection && summary.hasResolution) return 'mixed'
     if (summary.hasDetection) return 'detection'
     if (summary.hasResolution) return 'resolution'
 
     return 'none'
-  }
-
-  const getSlotDetails = (snapshot, startMs, endMs) => {
-    if (!snapshot) return []
-
-    return snapshot.details
-      .map(vuln => {
-        const timelineEvent = getTimelineEventInSlot(vuln, startMs, endMs)
-
-        return {
-          ...vuln,
-          timeline_event_at: timelineEvent?.at ?? null,
-          timeline_event_label: timelineEvent?.label ?? null,
-          timeline_event_source: timelineEvent?.source ?? null
-        }
-      })
-      .filter(vuln => vuln.timeline_event_at !== null)
-  }
-
-  const createSlot = (startMs, endMs, summary, snapshot, slotHours) => {
-    const painted = summary.hasDetection || summary.hasResolution
-    const type = getSlotType(summary)
-    const details = getSlotDetails(snapshot, startMs, endMs)
-
-    return {
-      startMs,
-      endMs,
-      painted,
-      type,
-      total: details.length,
-      pending: details.filter(v => v.status === 'ACTIVE').length,
-      resolved: details.filter(v => v.status === 'RESOLVED').length,
-      details,
-      tickLabel: slotHours >= 24
-        ? fmtDDMM(startMs)
-        : fmtHour(startMs),
-      cardLabel: slotHours >= 24
-        ? `${fmtDDMM(startMs)} ${fmtYear(startMs)}`
-        : `${fmtDDMM(startMs)} ${fmtHour(startMs)}`
-    }
   }
 
   const allSlots = computed(() => {
@@ -358,31 +272,60 @@ export default function useTimelineData({
       ? startOfLocalDay(rangeStartMs.value)
       : rangeStartMs.value
 
-    const totalSlotCount = Math.max(
-      1,
-      Math.ceil((rangeEndMs.value - baseStartMs + 1) / slotMs)
-    )
+    // Solo recorremos intervalos con eventos. Una fecha histórica corrupta
+    // no debe obligar a iterar cientos de miles de días vacíos.
+    const buckets = new Map()
+    for (const event of changeEvents.value) {
+      if (event.ms < baseStartMs || event.ms > rangeEndMs.value) continue
+      const index = Math.floor((event.ms - baseStartMs) / slotMs)
+      if (!buckets.has(index)) {
+        buckets.set(index, { events: [], hasDetection: false, hasResolution: false })
+      }
+      const bucket = buckets.get(index)
+      bucket.events.push(event)
+      if (event.kind === 'detection') bucket.hasDetection = true
+      if (event.kind === 'resolution') bucket.hasResolution = true
+    }
 
-    for (let index = 0; index < totalSlotCount; index++) {
+    const orderedBuckets = [...buckets.entries()].sort((a, b) => a[0] - b[0])
+    for (const [index, summary] of orderedBuckets) {
       const startMs = baseStartMs + index * slotMs
       const endMs = Math.min(
         rangeEndMs.value,
         startMs + slotMs - 1
       )
-
-      const summary = summarizeChanges(startMs, endMs)
-
-      if (summary.hasDetection || summary.hasResolution) {
-        slots.push(
-          createSlot(
-            startMs,
-            endMs,
-            summary,
-            snapshotAt(endMs),
-            slotHours
-          )
-        )
-      }
+      const detailsByVulnerability = new Map()
+      summary.events.sort((a, b) => a.ms - b.ms).forEach(event => {
+        const vuln = event.vulnerability
+        const key = vuln.id ?? `${vuln.connection_id}:${vuln.agent_id}:${vuln.cve_id}:${vuln.package_name}`
+        if (detailsByVulnerability.has(key)) return
+        const state = getVulnerabilityStateAtTime(vuln, endMs)
+        if (!state) return
+        detailsByVulnerability.set(key, {
+          ...vuln,
+          status: state.state,
+          resolved_at: state.resolvedAt,
+          timeline_event_at: event.at,
+          timeline_event_label: event.label,
+          timeline_event_source: event.source
+        })
+      })
+      const details = [...detailsByVulnerability.values()]
+      const painted = summary.hasDetection || summary.hasResolution
+      slots.push({
+        startMs,
+        endMs,
+        painted,
+        type: getSlotType(summary),
+        total: details.length,
+        pending: details.filter(v => v.status === 'ACTIVE').length,
+        resolved: details.filter(v => v.status === 'RESOLVED').length,
+        details,
+        tickLabel: slotHours >= 24 ? fmtDDMM(startMs) : fmtHour(startMs),
+        cardLabel: slotHours >= 24
+          ? `${fmtDDMM(startMs)} ${fmtYear(startMs)}`
+          : `${fmtDDMM(startMs)} ${fmtHour(startMs)}`
+      })
     }
 
     return slots
@@ -418,19 +361,30 @@ export default function useTimelineData({
       return connectionData.value
     }
 
-    const { data, truncated } = await fetchVulnerabilityPages(connectionId)
+    const connectionKey = String(connectionId)
+    if (inFlightLoads.has(connectionKey)) return inFlightLoads.get(connectionKey)
 
-    connectionData.value = data
-    cachedConnectionId.value = connectionId
-    hasConnectionCache.value = true
-    connectionDataTruncated.value = truncated
-
-    if (connectionDataTruncated.value) {
-      warningMessage.value =
-        `Se alcanzaron ${LIMIT} registros. El análisis puede estar truncado.`
-    }
-
-    return data
+    loading.value = true
+    const loadPromise = (async () => {
+      try {
+        const { data, truncated } = await fetchVulnerabilityPages(connectionId)
+        if (String(selectedConnection.value) === connectionKey) {
+          connectionData.value = data
+          cachedConnectionId.value = connectionId
+          hasConnectionCache.value = true
+          connectionDataTruncated.value = truncated
+          if (truncated) {
+            warningMessage.value = `Se alcanzaron ${LIMIT} registros. El análisis puede estar truncado.`
+          }
+        }
+        return data
+      } finally {
+        inFlightLoads.delete(connectionKey)
+        loading.value = inFlightLoads.size > 0
+      }
+    })()
+    inFlightLoads.set(connectionKey, loadPromise)
+    return loadPromise
   }
 
   const resetBuildState = () => {
@@ -457,11 +411,9 @@ export default function useTimelineData({
 
   const processVulnerabilities = vulns => vulns.map(vuln => ({
     ...vuln,
-    historySorted: [...(vuln.history || [])].sort(
-      (a, b) =>
-        new Date(a.timestamp).getTime() -
-        new Date(b.timestamp).getTime()
-    )
+    historySorted: [...(vuln.history || [])]
+      .filter(item => isValidTimelineTime(new Date(item.timestamp).getTime()))
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
   }))
 
   const buildChangeEvents = vulns => {
@@ -471,12 +423,17 @@ export default function useTimelineData({
       const firstSeenMs = new Date(vuln.first_seen).getTime()
 
       if (
+        isValidTimelineTime(firstSeenMs) &&
         firstSeenMs >= rangeStartMs.value &&
         firstSeenMs <= rangeEndMs.value
       ) {
         events.push({
           ms: firstSeenMs,
-          kind: 'detection'
+          kind: 'detection',
+          vulnerability: vuln,
+          at: vuln.first_seen,
+          label: 'DETECTED_APP',
+          source: 'first_seen'
         })
       }
 
@@ -484,6 +441,7 @@ export default function useTimelineData({
         const historyMs = new Date(historyItem.timestamp).getTime()
 
         if (
+          !isValidTimelineTime(historyMs) ||
           historyMs < rangeStartMs.value ||
           historyMs > rangeEndMs.value
         ) {
@@ -493,12 +451,20 @@ export default function useTimelineData({
         if (['DETECTED', 'REOPENED'].includes(historyItem.action)) {
           events.push({
             ms: historyMs,
-            kind: 'detection'
+            kind: 'detection',
+            vulnerability: vuln,
+            at: historyItem.timestamp,
+            label: historyItem.action,
+            source: 'history'
           })
         } else if (historyItem.action === 'RESOLVED') {
           events.push({
             ms: historyMs,
-            kind: 'resolution'
+            kind: 'resolution',
+            vulnerability: vuln,
+            at: historyItem.timestamp,
+            label: historyItem.action,
+            source: 'history'
           })
         }
       })
@@ -537,8 +503,7 @@ export default function useTimelineData({
       rangeStartMs.value = alignHour(start.getTime())
       rangeEndMs.value = end.getTime()
 
-      const events =
-        buildChangeEvents(filteredVulnsData.value)
+      const events = buildChangeEvents(filteredVulnsData.value)
 
       return finalizeBuild(events)
     } catch (error) {
