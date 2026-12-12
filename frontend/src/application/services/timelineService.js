@@ -20,6 +20,15 @@ export default {
   }),
   getSavedView: (connectionId, key) =>
     apiClient.get(`/timeline/views/${connectionId}/${key}`),
-  saveView: (connectionId, key, payload) =>
-    apiClient.put(`/timeline/views/${connectionId}/${key}`, { payload })
+  saveView: async (connectionId, key, payload) => {
+    const json = JSON.stringify({ payload })
+    if (typeof CompressionStream === 'undefined') {
+      return apiClient.put(`/timeline/views/${connectionId}/${key}`, { payload })
+    }
+    const compressedStream = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))
+    const compressedBody = await new Response(compressedStream).blob()
+    return apiClient.put(`/timeline/views/${connectionId}/${key}`, compressedBody, {
+      headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }
+    })
+  }
 }

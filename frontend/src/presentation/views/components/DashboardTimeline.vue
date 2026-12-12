@@ -333,7 +333,8 @@ const buildTimeline = async () => {
       agentOptions.value = cached.data.payload.agentOptions || []
       vulnOptions.value = cached.data.payload.vulnOptions || []
       cacheHit = true
-    } catch {
+    } catch (error) {
+      if (error.response?.status && error.response.status !== 404) throw error
       result = await build()
     }
     if (!cacheHit) {
@@ -349,6 +350,7 @@ const buildTimeline = async () => {
         })
       } catch (error) {
         console.warn('No se pudo guardar la vista procesada', error)
+        warningMessage.value = 'La vista se generó, pero no se pudo guardar para reutilizarla.'
       }
     }
     setZoomLevel(result.initialZoom)

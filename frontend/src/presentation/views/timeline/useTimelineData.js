@@ -552,7 +552,9 @@ export default function useTimelineData({
   const exportSavedView = () => {
     const vulnerabilityIndexes = new Map(filteredVulnsData.value.map((vuln, index) => [vuln, index]))
     return {
-      filteredVulnsData: filteredVulnsData.value,
+      // `historySorted` is the normalized history needed to rebuild events;
+      // omitting raw `history` avoids storing every event twice.
+      filteredVulnsData: filteredVulnsData.value.map(({ history, ...vuln }) => vuln),
       rangeStartMs: rangeStartMs.value,
       rangeEndMs: rangeEndMs.value,
       events: changeEvents.value.map(event => [
