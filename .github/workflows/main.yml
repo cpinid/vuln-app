@@ -76,7 +76,7 @@ jobs:
         working-directory: ./vuln-api
         run: |
           mkdir -p junit
-          .venv/bin/python -m pytest tests/ --junitxml=junit/test-results.xml --cov=app --cov-report=xml:coverage.xml --cov-report=html -q
+          .venv/bin/python -m pytest tests/ --junitxml=junit/test-results.xml --cov=app --cov-report=xml:coverage.xml --cov-report=html --cov-fail-under=80 -q
 
 
       - name: Upload backend coverage
