@@ -13,3 +13,9 @@ paths = [
   '''frontend/tests/presentation/views/Login\.spec\.js''',
   '''frontend/src/tests/presentation/views/Login\.spec\.js''',
 ]
+
+[[allowlists]]
+description = "Placeholders de ejemplo en example.env (no son secretos)"
+regexes = [
+  '''CAMBIAR(_[A-Z0-9]+)+''',
+]
