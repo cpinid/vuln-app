@@ -8,6 +8,10 @@ CREATE EXTENSION IF NOT EXISTS timescaledb;
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_agent_connection_name ON agents (connection_id, name);
 ALTER TABLE agents DROP COLUMN IF EXISTS agent_id;
 
+-- Estado operacional del agente (active, disconnected, pending, never_connected).
+-- create_all no modifica tablas existentes, por eso se agrega aquí de forma idempotente.
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'unknown';
+
 -- La hypertable se particiona por detected_at. Antes de convertirla hay que
 -- quitar la FK que apunta a ella y las claves únicas que no incluyen esa fecha.
 ALTER TABLE vulnerability_history

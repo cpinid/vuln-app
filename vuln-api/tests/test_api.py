@@ -4,9 +4,9 @@ import os
 os.environ["ENCRYPTION_KEY"] = "V3pXU0Y1ZzV3S09SclpIbmVyeXpZREp3Y0p6S2pYUTQ="
 os.environ["SECRET_KEY"] = "supersecret"
 from unittest.mock import patch
-from app.models import User, WazuhConnection, WazuhVulnerability, VulnerabilityHistory
+from app.models import User, WazuhConnection, WazuhVulnerability, VulnerabilityHistory, WazuhAgent
 from app.services.cryptoService import hash_password, encrypt
-from app.core.exceptions import InvalidToken, UserNotFoundError
+from app.core.exceptions import UserNotFoundError
 from datetime import datetime
 
 
@@ -107,8 +107,8 @@ def test_protected_route_without_token(client):
 
 
 def test_protected_route_invalid_token(client):
-    with pytest.raises(InvalidToken):
-        client.get("/users/me", headers={"Authorization": "Bearer token.invalido"})
+    res = client.get("/users/me", headers={"Authorization": "Bearer token.invalido"})
+    assert res.status_code == 401
 
 
 def test_sync_vulnerabilities_unauthorized(client, db_session):
@@ -232,7 +232,7 @@ def test_get_me(client, db_session):
     assert res.json()["is_active"] is True
 
 
-def test_get_me_is_active_false_after_deactivation(client, db_session):
+def test_get_me_rejects_inactive_user(client, db_session):
     _create_user(db_session)
     headers = _get_headers(client)
     me = client.get("/users/me", headers=headers).json()
@@ -242,7 +242,7 @@ def test_get_me_is_active_false_after_deactivation(client, db_session):
     db_session.commit()
 
     res = client.get("/users/me", headers=headers)
-    assert res.json()["is_active"] is False
+    assert res.status_code == 403
 
 
 #users crud
@@ -460,7 +460,8 @@ def test_list_vulns_limit_zero(mock_fetch, client, db_session):
     _create_user(db_session)
     conn = _create_connection(db_session)
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=_get_headers(client))
-    assert client.get("/vulns?limit=0", headers=_get_headers(client)).json() == []
+    # limit debe ser >= 1; un valor fuera de rango se rechaza con 422.
+    assert client.get("/vulns?limit=0", headers=_get_headers(client)).status_code == 422
 
 
 @patch("app.routers.connectionsRouter.fetch_all_vulns", return_value=[MOCK_VULN]) # <-- Lista para el lote
@@ -677,3 +678,130 @@ def test_list_vulns_history_flag(client, db_session):
     res_with_hist = client.get("/vulns?include_history=true", headers=_get_headers(client))
     assert len(res_with_hist.json()[0]["history"]) == 1
     assert res_with_hist.json()[0]["history"][0]["action"] == "DETECTED"
+
+
+def test_list_vulns_filters_by_package(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    db_session.add_all([
+        WazuhVulnerability(
+            connection_id=conn.id, status="ACTIVE", cve_id="CVE-P1", agent_id="001",
+            package_name="openssl", package_version="1.1.1",
+        ),
+        WazuhVulnerability(
+            connection_id=conn.id, status="ACTIVE", cve_id="CVE-P2", agent_id="001",
+            package_name="bash", package_version="5.1",
+        ),
+    ])
+    db_session.commit()
+
+    data = client.get("/vulns?package_name=opens", headers=_get_headers(client)).json()
+    assert len(data) == 1
+    assert data[0]["cve_id"] == "CVE-P1"
+    assert data[0]["package_name"] == "openssl"
+
+
+def test_list_vulns_rejects_inverted_date_range(client, db_session):
+    _create_user(db_session)
+    res = client.get(
+        "/vulns?first_seen_since=2025-01-01T00:00:00&first_seen_until=2024-01-01T00:00:00",
+        headers=_get_headers(client),
+    )
+    assert res.status_code == 422
+
+
+def test_list_vulns_classification(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    db_session.add_all([
+        WazuhVulnerability(
+            connection_id=conn.id, status="ACTIVE", cve_id="CVE-OLD", agent_id="001",
+            package_name="pkg", package_version="1", first_seen=datetime(2024, 1, 1, 12, 0, 0),
+        ),
+        WazuhVulnerability(
+            connection_id=conn.id, status="ACTIVE", cve_id="CVE-NEW", agent_id="001",
+            package_name="pkg", package_version="2", first_seen=datetime(2025, 6, 1, 12, 0, 0),
+        ),
+        WazuhVulnerability(
+            connection_id=conn.id, status="RESOLVED", cve_id="CVE-FIXED", agent_id="001",
+            package_name="pkg", package_version="3", first_seen=datetime(2024, 2, 1, 12, 0, 0),
+        ),
+    ])
+    db_session.commit()
+
+    headers = _get_headers(client)
+    new = client.get("/vulns?classification=new&first_seen_since=2025-01-01T00:00:00", headers=headers).json()
+    assert [v["cve_id"] for v in new] == ["CVE-NEW"]
+
+    persistent = client.get("/vulns?classification=persistent&first_seen_since=2025-01-01T00:00:00", headers=headers).json()
+    assert [v["cve_id"] for v in persistent] == ["CVE-OLD"]
+
+    resolved = client.get("/vulns?classification=resolved", headers=headers).json()
+    assert [v["cve_id"] for v in resolved] == ["CVE-FIXED"]
+
+    # new/persistent requieren la fecha de la medición anterior.
+    assert client.get("/vulns?classification=new", headers=headers).status_code == 422
+
+
+def test_get_evolution_classifies_snapshots(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    db_session.add_all([
+        # A: existía antes y se resolvió dentro del rango.
+        WazuhVulnerability(
+            connection_id=conn.id, status="RESOLVED", cve_id="CVE-A", agent_id="001",
+            package_name="pkg", package_version="1",
+            first_seen=datetime(2024, 1, 1, 0, 0, 0), last_seen=datetime(2025, 3, 1, 0, 0, 0),
+        ),
+        # B: existía antes y sigue activa.
+        WazuhVulnerability(
+            connection_id=conn.id, status="ACTIVE", cve_id="CVE-B", agent_id="001",
+            package_name="pkg", package_version="2",
+            first_seen=datetime(2024, 1, 1, 0, 0, 0), last_seen=datetime(2025, 6, 1, 0, 0, 0),
+        ),
+        # C: aparece por primera vez dentro del rango.
+        WazuhVulnerability(
+            connection_id=conn.id, status="ACTIVE", cve_id="CVE-C", agent_id="001",
+            package_name="pkg", package_version="3",
+            first_seen=datetime(2025, 6, 1, 0, 0, 0), last_seen=datetime(2025, 6, 1, 0, 0, 0),
+        ),
+    ])
+    db_session.commit()
+
+    res = client.get(
+        "/vulns/evolution?since=2025-01-01T00:00:00&until=2025-07-01T00:00:00",
+        headers=_get_headers(client),
+    )
+    assert res.status_code == 200
+    assert res.json() == {
+        "since": "2025-01-01T00:00:00",
+        "until": "2025-07-01T00:00:00",
+        "new": 1,
+        "persistent": 1,
+        "resolved": 1,
+    }
+
+
+def test_get_evolution_rejects_inverted_range(client, db_session):
+    _create_user(db_session)
+    res = client.get(
+        "/vulns/evolution?since=2025-07-01T00:00:00&until=2025-01-01T00:00:00",
+        headers=_get_headers(client),
+    )
+    assert res.status_code == 422
+
+
+def test_list_vulns_includes_agent_status(client, db_session):
+    _create_user(db_session)
+    conn = _create_connection(db_session)
+    agent = WazuhAgent(connection_id=conn.id, name="host-1", status="disconnected")
+    db_session.add(agent)
+    db_session.add(WazuhVulnerability(
+        connection_id=conn.id, status="ACTIVE", cve_id="CVE-STATUS", agent_id="001",
+        agent_name="host-1", package_name="pkg", package_version="1",
+    ))
+    db_session.commit()
+
+    data = client.get("/vulns", headers=_get_headers(client)).json()
+    assert len(data) == 1
+    assert data[0]["agent_status"] == "disconnected"

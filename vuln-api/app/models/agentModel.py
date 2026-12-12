@@ -4,6 +4,10 @@ from sqlalchemy.orm import relationship
 from app.db import Base
 
 
+# Estados que reporta el Wazuh Manager para un agente.
+AGENT_STATUSES = {"active", "disconnected", "pending", "never_connected", "unknown"}
+
+
 # Relación muchos a muchos: un agente puede tener varios grupos y un grupo,
 # varios agentes. Cada fila representa una asociación, no un agente nuevo.
 # La clave primaria compuesta impide repetir la misma pareja agente/grupo.
@@ -27,6 +31,8 @@ class WazuhAgent(Base):
     # Identifica la conexión guardada desde la que se obtuvo el agente.
     connection_id = Column(Integer, ForeignKey("wazuh_connections.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
+    # Estado operacional reportado por el Manager: active, disconnected, etc.
+    status = Column(String(32), nullable=False, default="unknown", server_default="unknown")
 
     # Permite navegar en Python: agente.connection y conexion.agents.
     connection = relationship("WazuhConnection", back_populates="agents")
@@ -47,3 +53,9 @@ class RawWazuhAgent:
         self.groups = data.get("group") or []
         if not isinstance(self.groups, list) or any(not isinstance(g, str) for g in self.groups):
             raise ValueError("Grupos de agente inválidos")
+        # Estado del agente. Si Wazuh no lo envía o trae un valor desconocido,
+        # se conserva como "unknown" en vez de rechazar el inventario completo.
+        status = data.get("status", "unknown")
+        if not isinstance(status, str) or status.strip().lower() not in AGENT_STATUSES:
+            status = "unknown"
+        self.status = status.strip().lower()

@@ -1,6 +1,7 @@
 import { ref, onMounted, computed, reactive, watch } from 'vue'
 import vulnService from '../../application/services/vulnService'
 import wazuhService from '../../application/services/wazuhService'
+import agentService from '../../application/services/agentService'
 import useDashboardFilters from './useDashboardFilters'
 import useDashboardSync from './useDashboardSync'
 
@@ -13,6 +14,8 @@ export default function useDashboardState() {
   const syncProgress = ref({ processed: 0, total: 0, running: false })
   const error = ref('')
   const showFilters = ref(false)
+  const agents = ref([])
+  const agentsLoading = ref(false)
   
   // Estado de Filtros (Server-Side)
   const connections = ref([])
@@ -20,6 +23,7 @@ export default function useDashboardState() {
     connection_id: '',
     agent_name: '',
     cve_id: '',
+    package_name: '',
     severity: '',
     first_seen_since: '',
     first_seen_until: ''
@@ -159,6 +163,7 @@ export default function useDashboardState() {
     onConnectionChange()
     filters.agent_name = ''
     filters.cve_id = ''
+    filters.package_name = ''
     currentPage.value = 1
     await fetchVulns()
   }
@@ -167,6 +172,7 @@ export default function useDashboardState() {
     filters.connection_id = ''
     filters.agent_name = ''
     filters.cve_id = ''
+    filters.package_name = ''
     filters.severity = ''
     filters.first_seen_since = ''
     filters.first_seen_until = ''
@@ -194,6 +200,7 @@ export default function useDashboardState() {
       if (filters.connection_id) queryParams.connection_id = filters.connection_id
       if (filters.agent_name) queryParams.agent_name = filters.agent_name
       if (filters.cve_id) queryParams.cve_id = filters.cve_id
+      if (filters.package_name) queryParams.package_name = filters.package_name
       if (filters.severity) queryParams.severity = filters.severity
       if (filters.first_seen_since) queryParams.first_seen_since = new Date(filters.first_seen_since).toISOString()
       if (filters.first_seen_until) queryParams.first_seen_until = new Date(filters.first_seen_until).toISOString()
@@ -221,6 +228,18 @@ export default function useDashboardState() {
       connections.value = []
     }
   }
+
+  const fetchAgents = async () => {
+    agentsLoading.value = true
+    try {
+      const res = await agentService.getAgents()
+      agents.value = Array.isArray(res?.data) ? res.data : []
+    } catch {
+      agents.value = []
+    } finally {
+      agentsLoading.value = false
+    }
+  }
   
   const {
     stopSyncPolling,
@@ -245,10 +264,30 @@ export default function useDashboardState() {
     if (['medium', 'media'].includes(s)) return 'badge badge-medium'
     return 'badge badge-low'
   }
+
+  const AGENT_STATUS_LABELS = {
+    active: 'Activo',
+    disconnected: 'Desconectado',
+    pending: 'Pendiente',
+    never_connected: 'Nunca conectado',
+    unknown: 'Desconocido'
+  }
+
+  const formatAgentStatus = (status) => {
+    return AGENT_STATUS_LABELS[String(status || '').toLowerCase()] || AGENT_STATUS_LABELS.unknown
+  }
+
+  const getAgentStatusClass = (status) => {
+    const s = String(status || '').toLowerCase()
+    if (s === 'active') return 'agent-status agent-status-active'
+    if (['disconnected', 'never_connected'].includes(s)) return 'agent-status agent-status-offline'
+    return 'agent-status agent-status-unknown'
+  }
   
   onMounted(() => {
     fetchConnections()
     fetchVulns()
+    fetchAgents()
     resumeSyncIfRunning()
   })
   
@@ -261,6 +300,9 @@ export default function useDashboardState() {
     error,
     showFilters,
     connections,
+    agents,
+    agentsLoading,
+    fetchAgents,
     filters,
     dropdowns,
     agentOptions,
@@ -317,6 +359,8 @@ export default function useDashboardState() {
     resumeSyncIfRunning,
     formatDate,
     getSeverityClass,
+    formatAgentStatus,
+    getAgentStatusClass,
     nextPage,
     prevPage,
     jumpBackward,

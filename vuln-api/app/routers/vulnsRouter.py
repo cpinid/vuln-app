@@ -3,7 +3,7 @@ import threading
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
-from sqlalchemy import and_, or_, exists
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 from app.core.dbFunctions import DwellDays, TotalAgeDays
 from app.core.exceptions import RoleCantDo
@@ -155,6 +155,82 @@ def get_sync_status(current_user: User = Depends(get_current_user)):
     return sync_state
 
 
+@router.get("/evolution")
+def get_evolution(
+    since: datetime = Query(..., description="Inicio de la medición anterior"),
+    until: datetime = Query(..., description="Fecha de la medición actual"),
+    connection_id: Optional[int] = Query(None, gt=0),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Compara dos mediciones completas y clasifica las vulnerabilidades.
+
+    - new: aparecen por primera vez dentro del rango.
+    - persistent: ya existían antes de `since` y siguen activas.
+    - resolved: fueron resueltas dentro del rango.
+    """
+    if since >= until:
+        raise HTTPException(status_code=422, detail="since debe ser anterior a until")
+
+    base = db.query(WazuhVulnerability)
+    if connection_id is not None:
+        base = base.filter(WazuhVulnerability.connection_id == connection_id)
+    base = _apply_group_scope(base, current_user, db)
+    if base is None:
+        return {"since": since, "until": until, "new": 0, "persistent": 0, "resolved": 0}
+
+    new_count = base.filter(
+        WazuhVulnerability.first_seen >= since,
+        WazuhVulnerability.first_seen < until,
+    ).count()
+    persistent_count = base.filter(
+        WazuhVulnerability.first_seen < since,
+        WazuhVulnerability.status == "ACTIVE",
+    ).count()
+    resolved_count = base.filter(
+        WazuhVulnerability.status == "RESOLVED",
+        WazuhVulnerability.last_seen >= since,
+        WazuhVulnerability.last_seen < until,
+    ).count()
+    return {
+        "since": since,
+        "until": until,
+        "new": new_count,
+        "persistent": persistent_count,
+        "resolved": resolved_count,
+    }
+
+
+def _apply_group_scope(query, current_user: User, db: Session):
+    """Restringe la consulta a los grupos del usuario. Devuelve None si no tiene grupos."""
+    if current_user.role == "admin":
+        return query
+
+    user_has_groups = (
+        db.query(UserGroups.group_id)
+        .filter(UserGroups.user_id == current_user.id)
+        .first()
+    )
+    if not user_has_groups:
+        return None
+
+    # Subconsulta EXISTS correlacionada: en PostgreSQL se resuelve como un semijoin.
+    visible_agents_subquery = (
+        db.query(1)
+        .select_from(WazuhAgent)
+        .join(agent_groups, agent_groups.c.agent_id == WazuhAgent.id)
+        .join(WazuhGroup, WazuhGroup.id == agent_groups.c.group_id)
+        .join(UserGroups, UserGroups.group_id == WazuhGroup.id)
+        .filter(
+            WazuhAgent.connection_id == WazuhVulnerability.connection_id,
+            WazuhAgent.name == WazuhVulnerability.agent_name,
+            UserGroups.user_id == current_user.id,
+            WazuhGroup.deleted.is_(False),
+        )
+    )
+    return query.filter(visible_agents_subquery.exists())
+
+
 def _build_search_filters(
     connection_id: Optional[int] = None,
     severity: Optional[str] = None,
@@ -222,6 +298,7 @@ def list_vulns(
     cve_id: Optional[str] = Query(None, min_length=1, max_length=128),
     agent_name: Optional[str] = Query(None, min_length=1, max_length=128),
     package_name: Optional[str] = Query(None, min_length=1, max_length=128),
+    classification: Optional[str] = Query(None, pattern="^(new|persistent|resolved)$"),
     first_seen_since: Optional[datetime] = Query(None),
     first_seen_until: Optional[datetime] = Query(None),
     include_history: bool = Query(False, description="Incluir el historial completo de la vulnerabilidad"),
@@ -232,6 +309,11 @@ def list_vulns(
         raise HTTPException(status_code=422, detail="first_seen_since debe ser anterior a first_seen_until")
     if first_seen_since and first_seen_until and first_seen_until - first_seen_since > timedelta(days=3660):
         raise HTTPException(status_code=422, detail="El rango de fechas no puede superar 10 años")
+    if classification in ("new", "persistent") and not first_seen_since:
+        raise HTTPException(
+            status_code=422,
+            detail="classification=new o persistent requiere first_seen_since",
+        )
 
     print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, package_name={package_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
     
@@ -247,6 +329,9 @@ def list_vulns(
     )
 
     # 1. Construir lista de filtros opcionales solicitados por el cliente (búsqueda y rangos)
+    #    Cuando se pide una clasificación temporal, first_seen_since es la fecha de
+    #    referencia de la medición anterior, no un filtro más: aplicarla como filtro
+    #    dejaría fuera justamente las vulnerabilidades persistentes.
     conditions = _build_search_filters(
         connection_id=connection_id,
         severity=severity,
@@ -254,61 +339,43 @@ def list_vulns(
         cve_id=cve_id,
         agent_name=agent_name,
         package_name=package_name,
-        first_seen_since=first_seen_since,
+        first_seen_since=None if classification else first_seen_since,
         first_seen_until=first_seen_until,
     )
 
-    # 2. Control de acceso pasivo (RBAC):
-    # Los administradores pueden ver todas las vulnerabilidades del sistema.
-    # Los usuarios normales sólo pueden ver vulnerabilidades de agentes que pertenezcan a los grupos asignados a su usuario.
-    if current_user.role != "admin":
-        # Verificación rápida preliminar: si el usuario no tiene ningún grupo asignado,
-        # retornamos vacío de inmediato sin necesidad de consultar la tabla de vulnerabilidades.
-        user_has_groups = (
-            db.query(UserGroups.group_id)
-            .filter(UserGroups.user_id == current_user.id)
-            .first()
-        )
-        if not user_has_groups:
-            response.headers["X-Total-Count"] = "0"
-            response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
-            return []
-
-        # Subconsulta EXISTS correlacionada:
-        # En PostgreSQL esto se ejecuta como un 'Semi-Join' de alto rendimiento.
-        # No consulta la tabla 'wazuh_vulnerabilities' dentro de la subconsulta,
-        # sino que enlaza los agentes de los grupos del usuario con la vulnerabilidad externa.
-        visible_agents_subquery = (
-            db.query(1)
-            .select_from(WazuhAgent)
-            .join(agent_groups, agent_groups.c.agent_id == WazuhAgent.id)
-            .join(WazuhGroup, WazuhGroup.id == agent_groups.c.group_id)
-            .join(UserGroups, UserGroups.group_id == WazuhGroup.id)
-            .filter(
-                WazuhAgent.connection_id == WazuhVulnerability.connection_id,
-                WazuhAgent.name == WazuhVulnerability.agent_name,
-                UserGroups.user_id == current_user.id,
-                WazuhGroup.deleted.is_(False),
-            )
-        )
-        conditions.append(visible_agents_subquery.exists())
+    # 2. Clasificación temporal respecto a la medición anterior (first_seen_since).
+    if classification == "new":
+        conditions.append(WazuhVulnerability.first_seen >= first_seen_since)
+    elif classification == "persistent":
+        conditions.append(WazuhVulnerability.first_seen < first_seen_since)
+        conditions.append(WazuhVulnerability.status == "ACTIVE")
+    elif classification == "resolved":
+        conditions.append(WazuhVulnerability.status == "RESOLVED")
 
     # 3. Aplicar todas las condiciones acumuladas en un único bloque WHERE
     if conditions:
         query = query.filter(*conditions)
 
-    # 4. Conteo total de coincidencias (requerido para calcular el paginador en el frontend)
+    # 4. Control de acceso pasivo (RBAC): los administradores ven todo y los
+    # usuarios normales solo las vulnerabilidades de los agentes de sus grupos.
+    query = _apply_group_scope(query, current_user, db)
+    if query is None:
+        response.headers["X-Total-Count"] = "0"
+        response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
+        return []
+
+    # 5. Conteo total de coincidencias (requerido para calcular el paginador en el frontend)
     total_count = query.count()
     response.headers["X-Total-Count"] = str(total_count)
     response.headers["Access-Control-Expose-Headers"] = "X-Total-Count"
 
-    # 5. Carga ansiosa (eager loading) del historial:
+    # 6. Carga ansiosa (eager loading) del historial:
     # Solo si el cliente lo solicita explícitamente se precarga mediante 'selectinload'
     # para evitar consultas N+1 sobre la tabla de historial.
     if include_history:
         query = query.options(selectinload(WazuhVulnerability.history))
 
-    # 6. Ordenamiento determinista:
+    # 7. Ordenamiento determinista:
     # Ordenar por fecha de última detección descendente y desempate por ID para asegurar
     # que la paginación por offset no duplique ni omita registros entre páginas.
     query = query.order_by(
@@ -316,10 +383,10 @@ def list_vulns(
         WazuhVulnerability.id.desc(),
     )
 
-    # 7. Aplicar ventana de paginación en base de datos (OFFSET y LIMIT)
+    # 8. Aplicar ventana de paginación en base de datos (OFFSET y LIMIT)
     results = query.offset(skip).limit(limit).all()
 
-    # 8. Enriquecimiento de grupos de agente para el lote de resultados paginados:
+    # 9. Enriquecimiento de grupos de agente para el lote de resultados paginados:
     # Agrupa los agentes únicos de la página actual y consulta sus grupos en una sola llamada,
     # evitando múltiples consultas por fila.
     agent_names_by_connection = {}
@@ -337,6 +404,7 @@ def list_vulns(
         for conn_id, agent_names in agent_names_by_connection.items()
     ]
     groups_by_agent = {}
+    status_by_agent = {}
     if agent_filters:
         agents = (
             db.query(WazuhAgent)
@@ -350,6 +418,10 @@ def list_vulns(
             )
             for agent in agents
         }
+        status_by_agent = {
+            (agent.connection_id, agent.name): agent.status or "unknown"
+            for agent in agents
+        }
 
     print(f"Vulnerabilidades encontradas: {len(results)} de un total de {total_count}")
     return [
@@ -361,6 +433,7 @@ def list_vulns(
             "agent_id": v.agent_id,
             "agent_name": v.agent_name,
             "agent_groups": groups_by_agent.get((v.connection_id, v.agent_name), []),
+            "agent_status": status_by_agent.get((v.connection_id, v.agent_name), "unknown"),
             "os_full": v.os_full,
             "os_platform": v.os_platform,
             "os_version": v.os_version,
