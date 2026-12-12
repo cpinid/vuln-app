@@ -16,6 +16,16 @@ from app.services.authService import get_current_user
 from app.services.cryptoService import encrypt
 
 
+@pytest.fixture(autouse=True)
+def allow_test_domains(monkeypatch):
+    """verify_domain exige HTTPS y un host permitido; los tests usan hosts ficticios."""
+    monkeypatch.setattr(
+        wazuhService,
+        "DOMAINS_ALLOWLIST",
+        wazuhService.DOMAINS_ALLOWLIST | {"selected", "other", "first", "second"},
+    )
+
+
 @pytest.fixture
 def connection_factory(db_session):
     def create(name="selected"):
