@@ -61,7 +61,9 @@
       >
         <div class="segment-card">
           <span class="slot-tick">{{ slot.tickLabel }}</span>
-          <span v-if="slot.total > 0" class="slot-count">{{ slot.total }}</span>
+          <span v-if="slot.total > 0" class="slot-count">
+            {{ slot.total.toLocaleString('es-CL') }} vulnerabilidades
+          </span>
         </div>
       </div>
     </div>
@@ -209,6 +211,23 @@ const calcSpanStyle = (span) => {
 
 .ig-segment.empty {
   opacity: 0.5;
+}
+
+.segment-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.slot-tick {
+  font-weight: 700;
+}
+
+.slot-count {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  line-height: 1.2;
 }
 
 .continuous-section {
