@@ -60,6 +60,11 @@
         </div>
 
         <div class="f-group">
+          <label for="dash-filter-package">Paquete</label>
+          <input id="dash-filter-package" type="text" v-model="filters.package_name" placeholder="Ej: openssl" class="filter-input" @keyup.enter="applyFilters">
+        </div>
+
+        <div class="f-group">
           <label for="dash-filter-severity">Severidad</label>
           <select id="dash-filter-severity" v-model="filters.severity" class="filter-input">
             <option value="">Todas</option>
@@ -102,6 +107,15 @@
         aria-controls="vulnerabilities-panel"
         @click="activeView = 'list'"
       >Listado de vulnerabilidades</button>
+      <button
+        id="agents-tab"
+        class="dashboard-tab"
+        :class="{ active: activeView === 'agents' }"
+        role="tab"
+        :aria-selected="activeView === 'agents'"
+        aria-controls="agents-panel"
+        @click="activeView = 'agents'"
+      >Inventario de agentes</button>
     </div>
 
     <section v-if="activeView === 'timeline'" id="timeline-panel" role="tabpanel" aria-labelledby="timeline-tab">
@@ -183,6 +197,9 @@
                 <div class="agent-info">
                   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></svg>
                   <span>{{ vuln.agent_name || vuln.agent_id || 'N/A' }}</span>
+                  <span :class="getAgentStatusClass(vuln.agent_status)" :title="`Estado del agente: ${formatAgentStatus(vuln.agent_status)}`">
+                    {{ formatAgentStatus(vuln.agent_status) }}
+                  </span>
                 </div>
               </td>
               <td>{{ vuln.agent_groups?.length ? vuln.agent_groups.join(', ') : '-' }}</td>
@@ -241,6 +258,46 @@
       </div>
     </section>
 
+    <!-- Inventario de agentes -->
+    <section v-else-if="activeView === 'agents'" id="agents-panel" role="tabpanel" aria-labelledby="agents-tab" class="card" style="padding: 0;">
+      <div v-if="agentsLoading" class="empty-state">
+        <div class="spinner-box">
+          <svg class="spin" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="2" x2="12" y2="6"></line><line x1="12" y1="18" x2="12" y2="22"></line><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line><line x1="2" y1="12" x2="6" y2="12"></line><line x1="18" y1="12" x2="22" y2="12"></line><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line></svg>
+        </div>
+        <p>Consultando inventario de agentes...</p>
+      </div>
+      <div v-else class="table-wrapper">
+        <table v-if="agents.length > 0" class="vuln-table">
+          <caption class="visually-hidden">Inventario de agentes monitoreados por Wazuh</caption>
+          <thead>
+            <tr>
+              <th>Agente</th>
+              <th>Estado</th>
+              <th>Conexión Wazuh</th>
+              <th>Grupo(s)</th>
+              <th>Vulnerabilidades</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="agent in agents" :key="`${agent.connection_id}-${agent.id}`">
+              <td class="font-medium text-black">{{ agent.name }}</td>
+              <td>
+                <span :class="getAgentStatusClass(agent.status)">{{ formatAgentStatus(agent.status) }}</span>
+              </td>
+              <td>{{ agent.connection }}</td>
+              <td>{{ agent.groups?.length ? agent.groups.join(', ') : '-' }}</td>
+              <td class="font-medium text-center">{{ agent.vulnerability_count }}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div v-else class="empty-state" style="padding: 4rem 2rem;">
+          <p style="color: var(--text-main); font-weight: 500; font-size: 1.1rem; margin-bottom: 0.5rem;">No hay agentes para mostrar</p>
+          <p style="color: var(--text-muted); font-size: 0.9rem;">Sincroniza con Wazuh o revisa tus grupos asignados.</p>
+        </div>
+      </div>
+    </section>
+
   </div>
 </template>
 
@@ -265,6 +322,8 @@ const {
   connections,
   totalVulns,
   loading,
+  agents,
+  agentsLoading,
   currentPage,
   itemsPerPage,
   totalPages,
@@ -273,6 +332,8 @@ const {
   sortedVulns,
   paginatedVulns,
   getSeverityClass,
+  formatAgentStatus,
+  getAgentStatusClass,
   formatDate,
   closeAllDropdowns,
   applyFilters,

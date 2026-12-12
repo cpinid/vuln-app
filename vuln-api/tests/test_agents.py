@@ -121,7 +121,7 @@ def test_agents_have_generated_ids_and_many_to_many_groups(db_session, connectio
     }
     assert len(db_session.execute(agent_groups.select()).all()) == 3
     assert "vulnerabilities" not in WazuhAgent.__mapper__.relationships
-    assert set(WazuhAgent.__table__.columns.keys()) == {"id", "connection_id", "name"}
+    assert set(WazuhAgent.__table__.columns.keys()) == {"id", "connection_id", "name", "status"}
     assert "agent" not in Base.metadata.tables["wazuh_vulnerabilities"].columns
 
 
@@ -326,5 +326,59 @@ def test_list_vulns_filtered_by_user_groups(client, db_session, connection_facto
     res_admin = client.get("/vulns")
     assert res_admin.status_code == 200
     assert len(res_admin.json()) == 2
+    app.dependency_overrides.pop(get_current_user, None)
+
+
+# Inventario de agentes (GET /agents)
+
+def _seed_inventory(db_session, connection_factory):
+    conn = connection_factory()
+    wazuhService.process_wazuh_groups(db_session, conn.id, [
+        RawWazuhGroup({"name": "linux", "count": 2}),
+        RawWazuhGroup({"name": "windows", "count": 1}),
+    ])
+    wazuhService.process_wazuh_agents(db_session, conn.id, [
+        RawWazuhAgent({"id": "001", "name": "host-linux", "group": ["linux"], "status": "active"}),
+        RawWazuhAgent({"id": "002", "name": "host-win", "group": ["windows"], "status": "disconnected"}),
+    ])
+    # Solo host-linux tiene vulnerabilidades; host-win debe aparecer con 0.
+    db_session.add(WazuhVulnerability(
+        connection_id=conn.id, agent_id="001", agent_name="host-linux",
+        cve_id="CVE-2023-0001", status="ACTIVE", package_name="pkg", package_version="1",
+    ))
+    db_session.commit()
+    return conn
+
+
+def test_list_agents_includes_agents_without_vulnerabilities(admin_client, db_session, connection_factory):
+    _seed_inventory(db_session, connection_factory)
+
+    res = admin_client.get("/agents")
+    assert res.status_code == 200
+    agents = {agent["name"]: agent for agent in res.json()}
+
+    assert set(agents) == {"host-linux", "host-win"}
+    assert agents["host-linux"]["status"] == "active"
+    assert agents["host-linux"]["vulnerability_count"] == 1
+    assert agents["host-linux"]["groups"] == ["linux"]
+    assert agents["host-win"]["status"] == "disconnected"
+    assert agents["host-win"]["vulnerability_count"] == 0
+
+
+def test_list_agents_scoped_by_user_groups(client, db_session, connection_factory):
+    _seed_inventory(db_session, connection_factory)
+
+    # Usuario sin grupos: inventario vacío.
+    user = SimpleNamespace(id=50, role="user")
+    app.dependency_overrides[get_current_user] = lambda: user
+    assert client.get("/agents").json() == []
+
+    # Con el grupo 'windows' asignado solo ve host-win.
+    windows = db_session.query(WazuhGroup).filter_by(group_name="windows").one()
+    db_session.add(UserGroups(user_id=user.id, group_id=windows.id))
+    db_session.commit()
+
+    data = client.get("/agents").json()
+    assert [agent["name"] for agent in data] == ["host-win"]
     app.dependency_overrides.pop(get_current_user, None)
 

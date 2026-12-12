@@ -517,6 +517,8 @@ def process_wazuh_agents(db: Session, conn_id: int, new_agents: list[RawWazuhAge
             # si el mismo nombre aparece más de una vez en la respuesta recibida.
             agent_lookup[raw_agent.name] = agent
         agent.name = raw_agent.name
+        # El Manager puede cambiar el estado entre sincronizaciones (p. ej. active -> disconnected).
+        agent.status = raw_agent.status
         # dict.fromkeys elimina nombres repetidos conservando su orden.
         # Asignar la lista completa hace que el ORM actualice agent_groups:
         # agrega asociaciones nuevas y quita las anteriores que ya no correspondan.

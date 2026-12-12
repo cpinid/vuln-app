@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import Dashboard from '@/presentation/views/Dashboard.vue'
 import vulnService from '@/application/services/vulnService'
 import wazuhService from '@/application/services/wazuhService'
+import agentService from '@/application/services/agentService'
 
 vi.mock('@/application/services/vulnService', () => ({
     default: {
@@ -15,6 +16,12 @@ vi.mock('@/application/services/vulnService', () => ({
 vi.mock('@/application/services/wazuhService', () => ({
     default: {
         getConnections: vi.fn()
+    }
+}))
+
+vi.mock('@/application/services/agentService', () => ({
+    default: {
+        getAgents: vi.fn()
     }
 }))
 
@@ -48,6 +55,7 @@ describe('Dashboard.vue', () => {
         vi.clearAllMocks()
 
         wazuhService.getConnections.mockResolvedValue({ data: [] })
+        agentService.getAgents.mockResolvedValue({ data: [] })
         // Por defecto la sincronización en background ya terminó (evita que el polling espere)
         vulnService.getSyncStatus.mockResolvedValue({ data: { running: false } })
     })
@@ -231,6 +239,7 @@ describe('Dashboard.vue', () => {
         wrapper.vm.selectedSeverities = ['CRITICAL']
         wrapper.vm.scoreMin = 1
         wrapper.vm.scoreMax = 9
+        wrapper.vm.filters.package_name = 'openssl'
 
         wrapper.vm.clearFilters()
         await wrapper.vm.$nextTick()
@@ -242,6 +251,87 @@ describe('Dashboard.vue', () => {
         expect(wrapper.vm.selectedSeverities).toEqual([])
         expect(wrapper.vm.scoreMin).toBe('')
         expect(wrapper.vm.scoreMax).toBe('')
+        expect(wrapper.vm.filters.package_name).toBe('')
+    })
+
+    it('sends the package filter to the server before paginating', async () => {
+        vulnService.getVulns.mockResolvedValue({ data: mockVulns })
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+
+        wrapper.vm.filters.package_name = 'openssl'
+        wrapper.vm.applyFilters()
+        await flushPromises()
+
+        const lastParams = vulnService.getVulns.mock.calls.at(-1)[0]
+        expect(lastParams.package_name).toBe('openssl')
+        expect(lastParams.skip).toBe(0)
+    })
+
+    it('renders agent status badges', async () => {
+        const withStatus = [
+            { ...mockVulns[0], agent_status: 'active' },
+            { ...mockVulns[1], agent_status: 'disconnected' }
+        ]
+        vulnService.getVulns.mockResolvedValueOnce({ data: withStatus })
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+        await wrapper.get('#vulnerabilities-tab').trigger('click')
+
+        const badges = wrapper.findAll('.agent-status')
+        expect(badges.length).toBe(2)
+        expect(badges[0].classes()).toContain('agent-status-active')
+        expect(badges[0].text()).toBe('Activo')
+        expect(badges[1].classes()).toContain('agent-status-offline')
+        expect(badges[1].text()).toBe('Desconectado')
+    })
+
+    it('formats unknown agent status', async () => {
+        vulnService.getVulns.mockResolvedValueOnce({ data: [] })
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+
+        expect(wrapper.vm.formatAgentStatus('pending')).toBe('Pendiente')
+        expect(wrapper.vm.formatAgentStatus('never_connected')).toBe('Nunca conectado')
+        expect(wrapper.vm.formatAgentStatus('raro')).toBe('Desconocido')
+        expect(wrapper.vm.getAgentStatusClass('pending')).toBe('agent-status agent-status-unknown')
+        expect(wrapper.vm.getAgentStatusClass('never_connected')).toBe('agent-status agent-status-offline')
+    })
+
+    it('renders the agent inventory including agents without vulnerabilities', async () => {
+        agentService.getAgents.mockResolvedValueOnce({
+            data: [
+                { id: 1, name: 'host-1', status: 'active', connection_id: 1, connection: 'Conn A', groups: ['linux'], vulnerability_count: 3 },
+                { id: 2, name: 'host-2', status: 'disconnected', connection_id: 1, connection: 'Conn A', groups: [], vulnerability_count: 0 }
+            ]
+        })
+        vulnService.getVulns.mockResolvedValueOnce({ data: [] })
+
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+        await wrapper.get('#agents-tab').trigger('click')
+
+        const rows = wrapper.findAll('#agents-panel tbody tr')
+        expect(rows.length).toBe(2)
+        expect(rows[0].text()).toContain('host-1')
+        expect(rows[0].text()).toContain('Activo')
+        expect(rows[0].text()).toContain('3')
+        expect(rows[1].text()).toContain('host-2')
+        expect(rows[1].text()).toContain('Desconectado')
+        expect(rows[1].text()).toContain('0')
+    })
+
+    it('shows an empty state when there are no agents and handles agent fetch errors', async () => {
+        agentService.getAgents.mockRejectedValueOnce(new Error('Network error'))
+        vulnService.getVulns.mockResolvedValueOnce({ data: [] })
+
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+        await wrapper.get('#agents-tab').trigger('click')
+
+        expect(wrapper.vm.agents).toEqual([])
+        expect(wrapper.vm.agentsLoading).toBe(false)
+        expect(wrapper.find('#agents-panel').text()).toContain('No hay agentes para mostrar')
     })
 
     it('covers empty vulns, loads connections, isNew and severity badge branches', async () => {
