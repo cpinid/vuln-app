@@ -13,6 +13,7 @@ from app.schemas.wazuhSchema import WazuhConnectionRequest, WazuhConnectionRespo
 from app.services import dbService
 from app.services.authService import get_current_user
 from app.services.cryptoService import encrypt, decrypt
+from app.services.securityService import verify_domain
 from app.services.dbService import guardar_conexion_db
 from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, test_connection, get_all_wazuh_connections_in_db, sync_agents_and_groups
 from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLError, ConnectionTimeoutError, \
@@ -21,7 +22,7 @@ from app.core.exceptions import NotFoundInDb, DomainNotFound, InvalidError, SSLE
 router = APIRouter(prefix="/wazuh-connections", tags=["Connections"])
 
 CONNECTION_NOT_FOUND = "Conexión no encontrada"#???? para que fue esto, que innecesario
-DOMAINS_ALLOWLIST = os.getenv("DOMAINS_ALLOWLIST","localhost").split(",")
+DOMAINS_ALLOWLIST = [domain.strip().lower() for domain in os.getenv("DOMAINS_ALLOWLIST", "localhost").split(",") if domain.strip()]
 
 #Lista las conexiones establecidas a wazuh guardadas en la base de datos
 @router.get("", response_model=list[WazuhConnectionResponse], status_code=status.HTTP_200_OK,
@@ -44,8 +45,18 @@ def list_connections(current_user: User = Depends(get_current_user), db: Session
                         status.HTTP_408_REQUEST_TIMEOUT: {"description": "Problema de conexión con indexer"},
                         status.HTTP_500_INTERNAL_SERVER_ERROR: {"description": "Error de base de datos"}})
 def create_connection(request: WazuhConnectionRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Autorizar antes de probar la URL para impedir llamadas salientes desde usuarios no administradores.
+    if current_user.role != "admin":
+        raise RoleCantDo("Solo un administrador puede crear una conexión de Wazuh")
+
     if db.query(WazuhConnection).filter(WazuhConnection.name == request.name).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ya existe una conexión con ese nombre")
+
+    # Validar el Manager antes de guardar la conexión; test_connection valida el Indexer.
+    try:
+        verify_domain(request.server_url, DOMAINS_ALLOWLIST)
+    except (DomainNotFound, ValueError) as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="URL del Wazuh Manager inválida o no permitida") from err
     
     try:
         ok = test_connection(request.indexer_url, request.indexer_user, request.indexer_password)
@@ -90,15 +101,22 @@ def update_connection(
     if not conn:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CONNECTION_NOT_FOUND)
 
-    hostname = urlparse(request.indexer_url).hostname
-    if hostname not in DOMAINS_ALLOWLIST:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El dominio del indexador no está en la lista de permitidos")
+    # Revalidar ambos destinos al modificarlos, antes de persistir nuevas URLs.
+    try:
+        verify_domain(request.indexer_url, DOMAINS_ALLOWLIST)
+        verify_domain(request.server_url, DOMAINS_ALLOWLIST)
+    except (DomainNotFound, ValueError) as err:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="URL de Wazuh inválida o no permitida") from err
 
     conn.name = request.name
     conn.indexer_url = request.indexer_url
     conn.indexer_user = request.indexer_user
     if request.indexer_password:
         conn.indexer_password = encrypt(request.indexer_password)
+    conn.server_url = request.server_url
+    conn.server_user = request.server_user
+    if request.server_password:
+        conn.server_password = encrypt(request.server_password)
     db.commit()
     return {"message": "Conexión actualizada"}
 

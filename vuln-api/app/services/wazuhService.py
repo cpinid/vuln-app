@@ -19,7 +19,10 @@ from app.services.cryptoService import decrypt
 from app.services.securityService import verify_domain, get_auth_header, get_token_header
 
 VULN_INDEX = "wazuh-states-vulnerabilities-*"
-VERIFY_SSL = os.getenv("VERIFY_SSL", "True").lower() == "true"
+# No se permite desactivar la verificación TLS; se puede indicar una CA interna con WAZUH_CA_BUNDLE.
+if os.getenv("VERIFY_SSL", "true").strip().lower() not in {"true", "1", "yes"}:
+    raise RuntimeError("VERIFY_SSL debe mantenerse habilitado para las conexiones con Wazuh")
+VERIFY_SSL = os.getenv("WAZUH_CA_BUNDLE") or True
 raw_allowlist = os.getenv("DOMAINS_ALLOWLIST", "localhost")
 DOMAINS_ALLOWLIST = {d.strip().lower() for d in raw_allowlist.split(",") if d.strip()}
 
@@ -319,6 +322,8 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str) -> G
     if not indexer_url:
         raise ValueError(f"URL no permitida: {indexer_url}")
 
+    # Valida el destino antes de iniciar la búsqueda saliente al Indexer.
+    verify_domain(indexer_url, DOMAINS_ALLOWLIST)
     parsed = urlparse(indexer_url)
     # 1. Normalizar URL base eliminando barras finales sobrantes para evitar errores de ruteo
     safe_base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}".rstrip("/")
@@ -403,6 +408,8 @@ def fetch_all_vulns(indexer_url: str, wazuh_user: str, wazuh_password: str) -> G
 
 def _fetch_server_items(conn: WazuhConnection, resource: str, sort: str) -> list[dict]:
     """Lee todas las páginas antes de modificar agentes o grupos en la BD."""
+    # El Manager también es un destino saliente y debe cumplir la misma allowlist.
+    verify_domain(conn.server_url, DOMAINS_ALLOWLIST)
     # Grupos y agentes se consultan en el Wazuh Server de esta conexión,
     # usando un token Bearer; las vulnerabilidades se obtienen del Indexer.
     server_token = get_or_update_token(conn)
@@ -589,6 +596,7 @@ def get_all_wazuh_connections_in_db(db: Session) -> list[WazuhConnection]:
 
 
 def get_or_update_token(conn: WazuhConnection) -> WazuhServerToken:
+    verify_domain(conn.server_url, DOMAINS_ALLOWLIST)
     # La caché se separa por conexión para reutilizar el token de cada servidor.
     server_token = token_list.get(conn.id)
     if (server_token is None) or server_token.is_expired():

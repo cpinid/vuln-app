@@ -2,7 +2,7 @@
 import threading
 from datetime import datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, or_, exists
 from sqlalchemy.orm import Session, selectinload
 from app.core.dbFunctions import DwellDays, TotalAgeDays
@@ -66,11 +66,15 @@ def _sync_all_connections():
                     "agents": count_list[2],
                     "ok": True
                 })
-            except Exception as e:
+            except Exception as exc:
                 # Revertir esta conexión y registrar el fallo sin detener las siguientes.
                 db.rollback()
-                print(f"Error al sincronizar conexión {conn.name}: {str(e)}")
-                sync_state["results"].append({"connection": conn.name, "ok": False, "error": str(e)})
+                print(f"Error al sincronizar conexión {conn.name}: {type(exc).__name__}")
+                sync_state["results"].append({
+                    "connection": conn.name,
+                    "ok": False,
+                    "error": "No se pudo sincronizar la conexión con Wazuh",
+                })
             finally:
                 # processed cuenta conexiones terminadas, no vulnerabilidades.
                 # Este mensaje se imprime antes del incremento de la línea siguiente.
@@ -135,9 +139,13 @@ def sync_all_connections(
             count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
             db.commit()
             results.append({"connection": conn.name, "synced": count, "groups": group_count, "agents": agent_count, "ok": True})
-        except Exception as e:
+        except Exception:
             db.rollback()
-            results.append({"connection": conn.name, "ok": False, "error": str(e)})
+            results.append({
+                "connection": conn.name,
+                "ok": False,
+                "error": "No se pudo sincronizar la conexión con Wazuh",
+            })
 
     return results
 
@@ -153,6 +161,7 @@ def _build_search_filters(
     status: Optional[str] = None,
     cve_id: Optional[str] = None,
     agent_name: Optional[str] = None,
+    package_name: Optional[str] = None,
     first_seen_since: Optional[datetime] = None,
     first_seen_until: Optional[datetime] = None,
 ) -> list:
@@ -174,10 +183,13 @@ def _build_search_filters(
         filters.append(WazuhVulnerability.status == status)
     # Búsqueda parcial por identificador CVE (ej: '%CVE-2023%')
     if cve_id:
-        filters.append(WazuhVulnerability.cve_id.ilike(f"%{cve_id}%"))
+        filters.append(WazuhVulnerability.cve_id.ilike(f"%{_escape_like(cve_id)}%", escape="\\"))
     # Búsqueda parcial por nombre de agente (ej: '%servidor%')
     if agent_name:
-        filters.append(WazuhVulnerability.agent_name.ilike(f"%{agent_name}%"))
+        filters.append(WazuhVulnerability.agent_name.ilike(f"%{_escape_like(agent_name)}%", escape="\\"))
+    # Búsqueda parcial por nombre de paquete de software
+    if package_name:
+        filters.append(WazuhVulnerability.package_name.ilike(f"%{_escape_like(package_name)}%", escape="\\"))
     # Rango de fechas: detectada a partir de cierta fecha/hora
     if first_seen_since:
         filters.append(WazuhVulnerability.first_seen >= first_seen_since)
@@ -187,6 +199,11 @@ def _build_search_filters(
     return filters
 
 
+def _escape_like(value: str) -> str:
+    """Trata los comodines ingresados por el usuario como texto literal."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 # =========================================================================================
 # ENDPOINT: Listar vulnerabilidades con filtros, paginación y control de acceso por grupos
 # =========================================================================================
@@ -194,22 +211,27 @@ def _build_search_filters(
 # y antigüedad total (total age). Soporta paginación por offset/limit y devuelve la cantidad
 # total de resultados filtrados en el encabezado HTTP 'X-Total-Count'.
 @router.get("")
+# Acota entradas y paginación para evitar filtros inválidos o consultas sin límite.
 def list_vulns(
     response: Response,
-    skip: int = Query(0, ge=0, description="Número de registros a omitir (Offset)"),
+    skip: int = Query(0, ge=0, le=100000, description="Número de registros a omitir (Offset)"),
     limit: int = Query(50, ge=0, le=1000, description="Límite de registros por página"),
-    connection_id: Optional[int] = None,
-    severity: Optional[str] = None,
-    status: Optional[str] = None,
-    cve_id: Optional[str] = None,
-    agent_name: Optional[str] = None,
-    first_seen_since: Optional[datetime] = None,
-    first_seen_until: Optional[datetime] = None,
+    connection_id: Optional[int] = Query(None, gt=0),
+    severity: Optional[str] = Query(None, min_length=1, max_length=24),
+    status: Optional[str] = Query(None, pattern="^(ACTIVE|RESOLVED)$"),
+    cve_id: Optional[str] = Query(None, min_length=1, max_length=128),
+    agent_name: Optional[str] = Query(None, min_length=1, max_length=128),
+    package_name: Optional[str] = Query(None, min_length=1, max_length=128),
+    first_seen_since: Optional[datetime] = Query(None),
+    first_seen_until: Optional[datetime] = Query(None),
     include_history: bool = Query(False, description="Incluir el historial completo de la vulnerabilidad"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
+    if first_seen_since and first_seen_until and first_seen_since >= first_seen_until:
+        raise HTTPException(status_code=422, detail="first_seen_since debe ser anterior a first_seen_until")
+
+    print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, package_name={package_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
     
     # Consulta base: entidad de vulnerabilidad junto a los días de permanencia y antigüedad calculados en SQL
     query = db.query(
@@ -229,6 +251,7 @@ def list_vulns(
         status=status,
         cve_id=cve_id,
         agent_name=agent_name,
+        package_name=package_name,
         first_seen_since=first_seen_since,
         first_seen_until=first_seen_until,
     )
