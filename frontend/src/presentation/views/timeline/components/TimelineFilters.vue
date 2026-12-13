@@ -31,6 +31,28 @@
         </div>
       </div>
 
+      <div class="f-group popover-wrap" ref="groupsWrapRef">
+        <label for="tf-groups-toggle">Grupos</label>
+        <button id="tf-groups-toggle" type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('groups')">
+          <span>{{ selectedGroupsModel.length ? selectedGroupsModel.length + ' sel.' : 'Todos los grupos disponibles' }}</span>
+          <span>▼</span>
+        </button>
+        <div v-if="dropdowns.groups" class="dd-panel fade-in" @click.stop>
+          <input type="text" v-model="search.group" placeholder="Buscar grupo..." class="dd-search" aria-label="Buscar grupo">
+          <div class="dd-actions">
+            <span @click="selectAllGroups">Todos</span>
+            <span @click="clearGroups">Limpiar</span>
+            <span class="btn-close-tag" @click="dropdowns.groups = false">Listo ✓</span>
+          </div>
+          <div class="dd-list custom-scroll">
+            <label v-for="group in filteredGroups" :key="group.id" class="dd-item">
+              <input type="checkbox" :value="group.id" v-model="selectedGroupsModel"> {{ group.name }}
+            </label>
+            <span v-if="!filteredGroups.length" class="dd-item">No hay grupos disponibles</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Vulnerabilidades -->
       <div class="f-group popover-wrap" ref="vulnsWrapRef">
         <label for="tf-vulns-toggle">Vulnerabilidad</label>
@@ -78,9 +100,11 @@ import { computed, reactive, ref, onMounted, onBeforeUnmount } from 'vue'
 const props = defineProps({
   connections: { type: Array, required: true },
   agentOptions: { type: Array, required: true },
+  groupOptions: { type: Array, default: () => [] },
   vulnOptions: { type: Array, required: true },
   selectedConnection: { type: [String, Number], default: '' },
   selectedAgents: { type: Array, required: true },
+  selectedGroups: { type: Array, default: () => [] },
   selectedVulns: { type: Array, required: true },
   dateFrom: { type: String, required: true },
   dateTo: { type: String, required: true },
@@ -90,6 +114,7 @@ const props = defineProps({
 const emit = defineEmits([
   'update:selectedConnection',
   'update:selectedAgents',
+  'update:selectedGroups',
   'update:selectedVulns',
   'update:dateFrom',
   'update:dateTo',
@@ -99,6 +124,7 @@ const emit = defineEmits([
 
 const agentsWrapRef = ref(null)
 const vulnsWrapRef = ref(null)
+const groupsWrapRef = ref(null)
 
 const connectionModel = computed({
   get: () => props.selectedConnection,
@@ -115,6 +141,11 @@ const selectedVulnsModel = computed({
   set: value => emit('update:selectedVulns', value)
 })
 
+const selectedGroupsModel = computed({
+  get: () => props.selectedGroups,
+  set: value => emit('update:selectedGroups', value)
+})
+
 const dateFromModel = computed({
   get: () => props.dateFrom,
   set: value => emit('update:dateFrom', value)
@@ -125,17 +156,23 @@ const dateToModel = computed({
   set: value => emit('update:dateTo', value)
 })
 
-const search = reactive({ agent: '', vuln: '' })
-const dropdowns = reactive({ agents: false, vulns: false })
+const search = reactive({ agent: '', vuln: '', group: '' })
+const dropdowns = reactive({ agents: false, vulns: false, groups: false })
 
 const toggleDropdown = (key) => {
   // Cierra el otro dropdown si está abierto
   if (key === 'agents') {
     dropdowns.vulns = false
+    dropdowns.groups = false
     dropdowns.agents = !dropdowns.agents
+  } else if (key === 'vulns') {
+    dropdowns.agents = false
+    dropdowns.groups = false
+    dropdowns.vulns = !dropdowns.vulns
   } else {
     dropdowns.agents = false
-    dropdowns.vulns = !dropdowns.vulns
+    dropdowns.vulns = false
+    dropdowns.groups = !dropdowns.groups
   }
 }
 
@@ -160,12 +197,26 @@ const clearVulns = () => {
   dropdowns.vulns = false
 }
 
+const selectAllGroups = () => {
+  selectedGroupsModel.value = props.groupOptions.map(group => group.id)
+  dropdowns.groups = false
+}
+
+const clearGroups = () => {
+  selectedGroupsModel.value = []
+  dropdowns.groups = false
+}
+
 const filteredAgents = computed(() =>
   props.agentOptions.filter(agent => agent.toLowerCase().includes(search.agent.toLowerCase()))
 )
 
 const filteredVulns = computed(() =>
   props.vulnOptions.filter(vuln => vuln.toLowerCase().includes(search.vuln.toLowerCase()))
+)
+
+const filteredGroups = computed(() =>
+  props.groupOptions.filter(group => group.name.toLowerCase().includes(search.group.toLowerCase()))
 )
 
 // Detección nativa de clic exterior
@@ -175,6 +226,9 @@ const handleClickOutside = (event) => {
   }
   if (vulnsWrapRef.value && !vulnsWrapRef.value.contains(event.target)) {
     dropdowns.vulns = false
+  }
+  if (groupsWrapRef.value && !groupsWrapRef.value.contains(event.target)) {
+    dropdowns.groups = false
   }
 }
 
@@ -196,7 +250,7 @@ onBeforeUnmount(() => {
 
 .filter-row { 
   display: grid; 
-  grid-template-columns: 1.2fr 1fr 1fr 1.6fr auto;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr 1.6fr auto;
   align-items: stretch; 
 }
 

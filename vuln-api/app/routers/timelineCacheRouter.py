@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import SessionLocal, get_db
 from app.models.timelineCacheRecord import TimelineCacheRecord
+from app.models.agentModel import WazuhAgent, agent_groups
+from app.models.userGroupsModel import UserGroups
+from app.models.wazuhGroupModel import WazuhGroup
 from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
 from app.models.wazuhVulnerabilityModel import WazuhVulnerability
@@ -59,6 +62,31 @@ def _record_payload(vuln):
 def _scoped_source_query(db: Session, connection_id: int, user: User):
     query = db.query(WazuhVulnerability).filter(WazuhVulnerability.connection_id == connection_id)
     return _apply_group_scope(query, user, db)
+
+
+def _apply_selected_groups(query, db: Session, connection_id: int, user: User, group_ids: list[int]):
+    if not group_ids:
+        return query
+    allowed = db.query(WazuhGroup.id).filter(
+        WazuhGroup.connection_id == connection_id,
+        WazuhGroup.deleted.is_(False),
+    )
+    if user.role != "admin":
+        allowed = allowed.join(UserGroups, UserGroups.group_id == WazuhGroup.id).filter(
+            UserGroups.user_id == user.id
+        )
+    allowed_ids = allowed.filter(WazuhGroup.id.in_(group_ids)).subquery()
+    matching_agent = (
+        db.query(1)
+        .select_from(WazuhAgent)
+        .join(agent_groups, agent_groups.c.agent_id == WazuhAgent.id)
+        .filter(
+            WazuhAgent.connection_id == connection_id,
+            WazuhAgent.name == WazuhVulnerability.agent_name,
+            agent_groups.c.group_id.in_(db.query(allowed_ids.c.id)),
+        )
+    )
+    return query.filter(matching_agent.exists())
 
 
 def _copy_missing_records(connection_id: int):
@@ -212,6 +240,7 @@ def get_cache_records(
     connection_id: int,
     skip: int = Query(0, ge=0),
     limit: int = Query(500, ge=1, le=500),
+    group_ids: list[int] = Query(default=[]),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -220,6 +249,7 @@ def get_cache_records(
     source_query = _scoped_source_query(db, connection_id, current_user)
     if source_query is None:
         return {"items": [], "total": 0, "skip": skip, "limit": limit, "source": "database"}
+    source_query = _apply_selected_groups(source_query, db, connection_id, current_user, group_ids)
     total = source_query.count()
     cached_total = db.query(TimelineCacheRecord.id).filter_by(connection_id=connection_id).count()
     if cached_total >= db.query(WazuhVulnerability.id).filter_by(connection_id=connection_id).count() and cached_total:
@@ -244,9 +274,20 @@ def get_filter_options(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not db.query(WazuhConnection.id).filter_by(id=connection_id).first():
+        raise HTTPException(status_code=404, detail="Conexión no encontrada")
     query = _scoped_source_query(db, connection_id, current_user)
     if query is None:
-        return {"agents": [], "vulnerabilities": []}
+        return {"agents": [], "vulnerabilities": [], "groups": []}
     agents = [row[0] for row in query.with_entities(WazuhVulnerability.agent_name).distinct().filter(WazuhVulnerability.agent_name.isnot(None)).order_by(WazuhVulnerability.agent_name).all()]
     cves = [row[0] for row in query.with_entities(WazuhVulnerability.cve_id).distinct().order_by(WazuhVulnerability.cve_id).all()]
-    return {"agents": agents, "vulnerabilities": cves}
+    groups_query = db.query(WazuhGroup.id, WazuhGroup.group_name).filter(
+        WazuhGroup.connection_id == connection_id,
+        WazuhGroup.deleted.is_(False),
+    )
+    if current_user.role != "admin":
+        groups_query = groups_query.join(UserGroups, UserGroups.group_id == WazuhGroup.id).filter(
+            UserGroups.user_id == current_user.id
+        )
+    groups = [{"id": group_id, "name": name} for group_id, name in groups_query.order_by(WazuhGroup.group_name).distinct().all()]
+    return {"agents": agents, "vulnerabilities": cves, "groups": groups}

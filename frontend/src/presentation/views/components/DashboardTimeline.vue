@@ -10,15 +10,18 @@
     <TimelineFilters
       :connections="connections"
       :agent-options="agentOptions"
+      :group-options="groupOptions"
       :vuln-options="vulnOptions"
       :selected-connection="selectedConnection"
       :selected-agents="selectedAgents"
+      :selected-groups="selectedGroups"
       :selected-vulns="selectedVulns"
       :date-from="dateFrom"
       :date-to="dateTo"
       :loading="loading || refreshingCache"
       @update:selected-connection="selectedConnection = $event"
       @update:selected-agents="selectedAgents = $event"
+      @update:selected-groups="onGroupsChange"
       @update:selected-vulns="selectedVulns = $event"
       @update:date-from="dateFrom = $event"
       @update:date-to="dateTo = $event"
@@ -68,15 +71,6 @@
         :items="visibleTimelineRows"
         :year="displayYear"
         :year-label="yearLabel"
-        :active-zoom="activeZoom"
-        :can-move-left="canMoveLeft"
-        :can-move-right="canMoveRight"
-        :can-zoom-in="canZoomIn"
-        :can-zoom-out="canZoomOut"
-        @move-left="moveLeft"
-        @move-right="moveRight"
-        @zoom-in="zoomIn"
-        @zoom-out="zoomOut"
         @open-slot="openSlot"
         @select-cell="openCell"
       />
@@ -93,12 +87,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import useTimelineData from '../timeline/useTimelineData'
-import useTimelineNavigation from '../timeline/useTimelineNavigation'
 import TimelineFilters from '../timeline/components/TimelineFilters.vue'
 import TimelineKpiStrip from '../timeline/components/TimelineKpiStrip.vue'
 import TimelineDetailModal from '../timeline/components/TimelineDetailModal.vue'
 import TimelineGanttView from '../timeline/components/TimelineCanvas.vue'
-import { fmtYear } from '../timeline/timelineFormatters'
 import timelineService from '../../../application/services/timelineService'
 
 const props = defineProps({
@@ -107,9 +99,12 @@ const props = defineProps({
 
 const selectedConnection = ref('')
 const selectedAgents = ref([])
+const selectedGroups = ref([])
 const selectedVulns = ref([])
 const agentOptions = ref([])
+const groupOptions = ref([])
 const vulnOptions = ref([])
+const optionsLoadedFor = ref('')
 const today = new Date()
 const todayInput = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 const dateFrom = ref(`${today.getFullYear()}-01-01`)
@@ -138,6 +133,7 @@ const {
   totalCount
 } = useTimelineData({
   selectedConnection,
+  selectedGroups,
   selectedAgents,
   selectedVulns,
   dateFrom,
@@ -147,138 +143,96 @@ const {
   )?.name || ''
 })
 
-const navigation = useTimelineNavigation(() => timelineSlots.value.length)
-const {
-  activeZoom,
-  visibleCount,
-  viewStartIndex,
-  canMoveLeft,
-  canMoveRight,
-  canZoomIn,
-  canZoomOut,
-  moveLeft,
-  moveRight,
-  zoomIn,
-  zoomOut,
-  setZoomLevel,
-  normalizeViewIndex
-} = navigation
-
 const displayYear = computed(() => {
   return Number(dateFrom.value.slice(0, 4)) || new Date().getFullYear()
 })
 
-const visibleSlots = computed(() => timelineSlots.value.slice(
-  viewStartIndex.value,
-  viewStartIndex.value + visibleCount.value
-))
-
-watch(timelineSlots, normalizeViewIndex)
+const visibleSlots = computed(() => timelineSlots.value.slice(-30))
 
 const getTimelineEvents = vuln => {
-  const events = []
-  const firstSeenMs = new Date(vuln.first_seen || vuln.detected_at).getTime()
-  if (firstSeenMs >= Date.UTC(2000, 0, 1) && firstSeenMs <= Date.now() + 86400000) {
-    events.push({ ms: firstSeenMs, action: 'DETECTED' })
-  }
-
-  vuln.historySorted.forEach(item => {
+  const events = (vuln.historySorted || []).flatMap(item => {
     const ms = new Date(item.timestamp).getTime()
     const isTimelineAction = ['DETECTED', 'REOPENED', 'RESOLVED'].includes(item.action)
-    if (ms >= Date.UTC(2000, 0, 1) && ms <= Date.now() + 86400000 && isTimelineAction) {
-      events.push({ ms, action: item.action })
-    }
+    return ms >= Date.UTC(2000, 0, 1) && ms <= Date.now() + 86400000 && isTimelineAction
+      ? [{ ms, action: item.action, at: item.timestamp, estimated: false }]
+      : []
   })
 
+  const hasDetection = events.some(event => event.action === 'DETECTED')
+  const firstSeen = vuln.first_seen || vuln.detected_at
+  const firstSeenMs = new Date(firstSeen).getTime()
+  if (!hasDetection && firstSeenMs >= Date.UTC(2000, 0, 1) && firstSeenMs <= Date.now() + 86400000) {
+    events.push({ ms: firstSeenMs, action: 'DETECTED', at: firstSeen, estimated: false })
+  }
+
+  if (vuln.status === 'RESOLVED' && !events.some(event => event.action === 'RESOLVED')) {
+    const lastSeenMs = new Date(vuln.last_seen).getTime()
+    if (Number.isFinite(lastSeenMs) && lastSeenMs >= Date.UTC(2000, 0, 1)) {
+      events.push({ ms: lastSeenMs, action: 'RESOLVED_ESTIMATED', at: vuln.last_seen, estimated: true })
+    }
+  }
   return events.sort((a, b) => a.ms - b.ms)
 }
 
-const getActiveIntervals = (vuln, events, yearEnd) => {
-  let activeFrom = null
-  const intervals = []
+const formatEventDate = value => new Intl.DateTimeFormat('es-CL', {
+  dateStyle: 'short', timeStyle: 'medium'
+}).format(new Date(value))
+
+const createTimelineRow = (vuln, yearStart, yearEnd) => {
+  const events = getTimelineEvents(vuln)
+  if (!events.length || yearStart > yearEnd) return null
+  const yearDuration = yearEnd - yearStart
+  let state = null
+  let cursor = yearStart
+  const spans = []
+  const markers = []
+  const stateFor = action => ['DETECTED', 'REOPENED'].includes(action) ? 'active' : 'resolved'
 
   events.forEach(event => {
-    if (['DETECTED', 'REOPENED'].includes(event.action) && activeFrom === null) {
-      activeFrom = event.ms
-    } else if (event.action === 'RESOLVED' && activeFrom !== null) {
-      intervals.push({ start: activeFrom, end: event.ms })
-      activeFrom = null
+    if (event.ms < yearStart) {
+      state = stateFor(event.action)
+      return
     }
+    if (event.ms > yearEnd) return
+    if (state && event.ms > cursor) {
+      spans.push({
+        state,
+        left: ((cursor - yearStart) / yearDuration) * 100,
+        width: ((event.ms - cursor) / yearDuration) * 100
+      })
+    }
+    state = stateFor(event.action)
+    cursor = event.ms
+    markers.push({
+      ...event,
+      left: ((event.ms - yearStart) / yearDuration) * 100,
+      dateLabel: formatEventDate(event.at),
+      label: event.action === 'DETECTED' ? 'PENDIENTE' : event.action === 'REOPENED' ? 'ACTIVO' : 'RESUELTO',
+      details: [{
+        ...vuln,
+        status: state === 'active' ? 'ACTIVE' : 'RESOLVED',
+        timeline_event_at: event.at,
+        timeline_event_label: event.estimated ? 'RESOLVED_ESTIMATED' : event.action
+      }]
+    })
   })
-
-  const hasResolution = events.some(event => event.action === 'RESOLVED')
-  if (activeFrom !== null && vuln.status === 'RESOLVED' && !hasResolution) {
-    const lastSeenMs = new Date(vuln.last_seen).getTime()
-    if (!Number.isNaN(lastSeenMs) && lastSeenMs >= activeFrom) {
-      intervals.push({ start: activeFrom, end: lastSeenMs })
-    }
-    activeFrom = null
+  if (!markers.length && state === 'resolved') return null
+  if (state && cursor < yearEnd) {
+    spans.push({
+      state,
+      left: ((cursor - yearStart) / yearDuration) * 100,
+      width: ((yearEnd - cursor) / yearDuration) * 100
+    })
   }
-
-  if (activeFrom !== null) intervals.push({ start: activeFrom, end: yearEnd })
-  return intervals
-}
-
-const getActiveMonthIndices = (months, intervals) => months
-  .map((month, index) => ({
-    index,
-    active: intervals.some(interval => interval.start <= month.end && interval.end >= month.start)
-  }))
-  .filter(month => month.active)
-  .map(month => month.index)
-
-const groupConsecutiveMonths = activeMonths => {
-  const spans = []
-  activeMonths.forEach(month => {
-    const previous = spans[spans.length - 1]
-    if (previous && previous.endMonth === month - 1) {
-      previous.endMonth = month
-    } else {
-      spans.push({ startMonth: month, endMonth: month, details: [] })
-    }
-  })
-  return spans
-}
-
-const attachSpanDetails = (spans, months, events, vuln) => {
-  spans.forEach(span => {
-    const spanStart = months[span.startMonth].start
-    const spanEnd = months[span.endMonth].end
-    const relevantEvents = events.filter(event => event.ms >= spanStart && event.ms <= spanEnd)
-    const resolved = relevantEvents.filter(event => event.action === 'RESOLVED').at(-1)
-    const activeAgain = relevantEvents
-      .filter(event => ['DETECTED', 'REOPENED'].includes(event.action))
-      .at(-1)
-    const lastTransition = [resolved, activeAgain]
-      .filter(Boolean)
-      .sort((a, b) => a.ms - b.ms)
-      .at(-1)
-
-    span.details = [{
-      ...vuln,
-      status: resolved && (!activeAgain || resolved.ms > activeAgain.ms) ? 'RESOLVED' : 'ACTIVE',
-      resolved_at: resolved?.ms ? new Date(resolved.ms).toISOString() : null,
-      timeline_event_at: lastTransition ? new Date(lastTransition.ms).toISOString() : null,
-      timeline_event_label: lastTransition?.action || null
-    }]
-  })
-}
-
-const createTimelineRow = (vuln, months, yearStart, yearEnd) => {
-  const events = getTimelineEvents(vuln)
-  const intervals = getActiveIntervals(vuln, events, yearEnd)
-  const activeMonths = getActiveMonthIndices(months, intervals)
-  if (!activeMonths.length || yearStart > yearEnd) return null
-
-  const spans = groupConsecutiveMonths(activeMonths)
-  attachSpanDetails(spans, months, events, vuln)
+  if (!spans.length && !markers.length) return null
 
   return {
     key: vuln.id ?? `${vuln.connection_id}:${vuln.agent_id}:${vuln.package_name}:${vuln.package_version}:${vuln.cve_id}`,
     cve: vuln.cve_id || 'CVE desconocida',
     severity: vuln.severity || 'UNKNOWN',
     os: vuln.os_full || [vuln.os_platform, vuln.os_version].filter(Boolean).join(' ') || vuln.package_name || vuln.agent_name || 'N/A',
-    activeSpans: spans
+    stateSpans: spans,
+    eventMarkers: markers
   }
 }
 
@@ -288,13 +242,8 @@ const timelineRows = computed(() => {
   const yearEnd = year === new Date().getFullYear()
     ? Date.now()
     : new Date(year, 11, 31, 23, 59, 59, 999).getTime()
-  const months = Array.from({ length: 12 }, (_, index) => ({
-    start: new Date(year, index, 1).getTime(),
-    end: new Date(year, index + 1, 0, 23, 59, 59, 999).getTime()
-  }))
-
   return filteredVulnsData.value
-    .map(vuln => createTimelineRow(vuln, months, yearStart, yearEnd))
+    .map(vuln => createTimelineRow(vuln, yearStart, yearEnd))
     .filter(Boolean)
     .sort((a, b) => a.cve.localeCompare(b.cve) || String(a.key).localeCompare(String(b.key)))
 })
@@ -319,19 +268,36 @@ const loadNextChunk = async () => {
 }
 
 const yearLabel = computed(() => {
-  if (!timelineSlots.value.length) return String(displayYear.value)
-  const years = timelineSlots.value.map(slot => fmtYear(slot.startMs))
-  const lastYear = years[years.length - 1]
-  return years[0] === lastYear ? years[0] : `${years[0]} - ${lastYear}`
+  return String(displayYear.value)
 })
 
 const onConnectionChange = async () => {
   selectedAgents.value = []
+  selectedGroups.value = []
   selectedVulns.value = []
   agentOptions.value = []
+  groupOptions.value = []
   vulnOptions.value = []
+  optionsLoadedFor.value = ''
   errorMessage.value = ''
   warningMessage.value = ''
+  invalidateCache()
+  if (selectedConnection.value) {
+    try {
+      const options = await timelineService.getOptions(selectedConnection.value)
+      agentOptions.value = options.data.agents || []
+      vulnOptions.value = options.data.vulnerabilities || []
+      groupOptions.value = options.data.groups || []
+      optionsLoadedFor.value = String(selectedConnection.value)
+    } catch (error) {
+      errorMessage.value = error.message || 'No se pudieron cargar los grupos disponibles.'
+    }
+  }
+}
+
+const onGroupsChange = groupIds => {
+  selectedGroups.value = groupIds
+  timelinePage.value = 1
   invalidateCache()
 }
 
@@ -346,13 +312,15 @@ const buildTimeline = async () => {
       cacheUpdating = refresh.data.status === 'started' || refresh.data.status === 'running'
       refreshingCache.value = false
     }
-    const result = await build()
-    const options = await timelineService.getOptions(selectedConnection.value)
-    agentOptions.value = options.data.agents || []
-    vulnOptions.value = options.data.vulnerabilities || []
+    await build()
+    if (optionsLoadedFor.value !== String(selectedConnection.value)) {
+      const options = await timelineService.getOptions(selectedConnection.value)
+      agentOptions.value = options.data.agents || []
+      vulnOptions.value = options.data.vulnerabilities || []
+      groupOptions.value = options.data.groups || []
+      optionsLoadedFor.value = String(selectedConnection.value)
+    }
     if (cacheUpdating) warningMessage.value = 'Verificación de Wazuh y actualización de la caché en segundo plano; la vista carga por bloques desde la base de datos.'
-    setZoomLevel(result.initialZoom)
-    normalizeViewIndex()
   } catch (error) {
     errorMessage.value = error.message || 'No se pudo preparar la línea de tiempo.'
   } finally {
@@ -365,8 +333,16 @@ const openSlot = slot => {
   modalOpen.value = true
 }
 
-const openCell = ({ item, span } = {}) => {
-  if (!item || !span) return
+const openCell = ({ item, span, event } = {}) => {
+  if (!item || (!span && !event)) return
+  if (event) {
+    selectedEvent.value = {
+      cardLabel: `${item.cve} · ${event.label} · ${event.dateLabel}`,
+      details: event.details || []
+    }
+    modalOpen.value = true
+    return
+  }
   selectedEvent.value = {
     cardLabel: `${item.cve} · ${new Date(displayYear.value, span.startMonth).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}`,
     details: span.details || []

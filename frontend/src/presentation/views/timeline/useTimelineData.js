@@ -56,14 +56,14 @@ const getPageProgress = (pageLength, dataLength, expectedTotal) => {
   }
 }
 
-const fetchVulnerabilityPages = async (connectionId, startSkip, onProgress) => {
+const fetchVulnerabilityPages = async (connectionId, startSkip, groupIds, onProgress) => {
   const data = []
   let skip = startSkip
   let expectedTotal = null
   let truncatedWithoutTotal = false
 
   for (let pageIndex = 0; pageIndex < API_PAGES_PER_BATCH; pageIndex += 1) {
-    const response = await timelineService.getPage(connectionId, skip, LIMIT)
+    const response = await timelineService.getPage(connectionId, skip, LIMIT, groupIds)
     const body = response.data
     const page = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : []
     const parsedTotal = Number(body?.total ?? response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count'])
@@ -89,6 +89,7 @@ const fetchVulnerabilityPages = async (connectionId, startSkip, onProgress) => {
 
 export default function useTimelineData({
   selectedConnection,
+  selectedGroups,
   selectedAgents,
   selectedVulns,
   dateFrom,
@@ -362,13 +363,14 @@ export default function useTimelineData({
 
   const fetchConnectionVulns = async ({ force = false, next = false } = {}) => {
     const connectionId = selectedConnection.value
+    const connectionKey = `${connectionId}|${(selectedGroups?.value || []).map(String).sort().join(',')}`
 
     if (!connectionId) return []
 
     if (
       !force && !next &&
       hasConnectionCache.value &&
-      String(cachedConnectionId.value) === String(connectionId)
+      String(cachedConnectionId.value) === connectionKey
     ) {
       return connectionData.value
     }
@@ -382,20 +384,21 @@ export default function useTimelineData({
       hasConnectionCache.value = false
     }
 
-    const connectionKey = String(connectionId)
     if (inFlightLoads.has(connectionKey)) return inFlightLoads.get(connectionKey)
 
     loading.value = true
     const loadPromise = (async () => {
       try {
-        const { data, nextSkip: pageSkip, total, done, truncated } = await fetchVulnerabilityPages(connectionId, nextSkip, (loaded, total) => {
+        const groupIds = selectedGroups?.value || []
+        const { data, nextSkip: pageSkip, total, done, truncated } = await fetchVulnerabilityPages(connectionId, nextSkip, groupIds, (loaded, total) => {
           loadingMessage.value = total
             ? `Descargando ${loaded.toLocaleString('es-CL')} de ${total.toLocaleString('es-CL')} vulnerabilidades…`
             : `Descargando ${loaded.toLocaleString('es-CL')} vulnerabilidades…`
         })
-        if (String(selectedConnection.value) === connectionKey) {
+        const currentKey = `${selectedConnection.value}|${(selectedGroups?.value || []).map(String).sort().join(',')}`
+        if (currentKey === connectionKey) {
           connectionData.value = [...connectionData.value, ...data]
-          cachedConnectionId.value = connectionId
+          cachedConnectionId.value = connectionKey
           hasConnectionCache.value = true
           connectionDataTruncated.value = truncated
           connectionDataTotal.value = total || connectionData.value.length

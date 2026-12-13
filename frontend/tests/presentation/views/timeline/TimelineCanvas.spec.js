@@ -28,41 +28,25 @@ const visibleSlots = [
 ]
 
 describe('TimelineCanvas.vue', () => {
-  it('emits navigation events and respects disabled states', async () => {
-    const wrapper = mount(TimelineCanvas, {
-      props: {
-        allSlots: visibleSlots,
-        visibleSlots,
-        paintedCount: 1,
-        yearLabel: '2026',
-        activeZoom: { label: '30D' },
-        canMoveLeft: true,
-        canMoveRight: false,
-        canZoomIn: true,
-        canZoomOut: false
-      }
-    })
+  it('no renderiza controles de navegación o zoom', () => {
+    const wrapper = mount(TimelineCanvas, { props: { yearLabel: '2026' } })
+    expect(wrapper.findAll('.btn-icon')).toHaveLength(0)
+    expect(wrapper.text()).toContain('2026')
+  })
 
-    const buttons = wrapper.findAll('.btn-icon')
-    // buttons: 0: move-left, 1: zoom-out, 2: zoom-in, 3: move-right
-
-    // Test move-left (enabled)
-    await buttons[0].trigger('click')
-    expect(wrapper.emitted('move-left')).toBeTruthy()
-
-    // Test zoom-out (disabled)
-    expect(buttons[1].element.disabled).toBe(true)
-    await buttons[1].trigger('click')
-    expect(wrapper.emitted('zoom-out')).toBeFalsy()
-
-    // Test zoom-in (enabled)
-    await buttons[2].trigger('click')
-    expect(wrapper.emitted('zoom-in')).toBeTruthy()
-
-    // Test move-right (disabled)
-    expect(buttons[3].element.disabled).toBe(true)
-    await buttons[3].trigger('click')
-    expect(wrapper.emitted('move-right')).toBeFalsy()
+  it('ubica los cambios de estado y muestra la fecha exacta al enfocar el marcador', async () => {
+    const item = {
+      cve: 'CVE-2026-0001', severity: 'HIGH', os: 'Linux', stateSpans: [
+        { state: 'active', left: 10, width: 30 },
+        { state: 'resolved', left: 40, width: 20 }
+      ], eventMarkers: [{ action: 'RESOLVED', left: 40, label: 'RESUELTO', dateLabel: '05-02-2026, 12:00:00', details: [] }]
+    }
+    const wrapper = mount(TimelineCanvas, { props: { items: [item], yearLabel: '2026' } })
+    expect(wrapper.find('.state-segment.active').exists()).toBe(true)
+    expect(wrapper.find('.state-segment.resolved').exists()).toBe(true)
+    expect(wrapper.find('.event-tooltip').text()).toContain('05-02-2026, 12:00:00')
+    await wrapper.find('.event-marker').trigger('click')
+    expect(wrapper.emitted('select-cell')[0][0].event.action).toBe('RESOLVED')
   })
 
   it('computes stageStyle correctly', () => {

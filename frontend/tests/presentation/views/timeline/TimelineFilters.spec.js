@@ -11,9 +11,11 @@ describe('TimelineFilters.vue', () => {
   const defaultProps = {
     connections: mockConnections,
     agentOptions: ['Agent 1', 'Agent 2', 'Agent 3'],
+    groupOptions: [{ id: 11, name: 'Infraestructura' }, { id: 12, name: 'Desarrollo' }],
     vulnOptions: ['CVE-2023-001', 'CVE-2023-002'],
     selectedConnection: '',
     selectedAgents: [],
+    selectedGroups: [],
     selectedVulns: [],
     dateFrom: '2026-01-01',
     dateTo: '2026-03-08',
@@ -82,6 +84,14 @@ describe('TimelineFilters.vue', () => {
     // Check filtered results
     const options = wrapper.findAll('.dd-item')
     expect(options.length).toBeLessThanOrEqual(defaultProps.agentOptions.length)
+  })
+
+  it('permite seleccionar grupos para filtrar la consulta de la línea de tiempo', async () => {
+    const wrapper = mount(TimelineFilters, { props: { ...defaultProps, selectedConnection: '1' } })
+    await wrapper.find('#tf-groups-toggle').trigger('click')
+    const groupCheckbox = wrapper.findAll('.dd-panel input[type="checkbox"]')[0]
+    await groupCheckbox.setValue(true)
+    expect(wrapper.emitted('update:selectedGroups')).toEqual([[[11]]])
   })
 
   it('renders from and to date filters', async () => {
@@ -206,7 +216,7 @@ describe('TimelineFilters.vue', () => {
     })
 
     const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[1].trigger('click') // Vulns dropdown
+    await ddButtons[2].trigger('click') // Vulns dropdown
 
     const todosButton = wrapper.findAll('.dd-panel .dd-actions span')[0]
     await todosButton.trigger('click')
@@ -224,7 +234,7 @@ describe('TimelineFilters.vue', () => {
     })
 
     const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[1].trigger('click')
+    await ddButtons[2].trigger('click')
 
     const searchInput = wrapper.find('.dd-search')
     await searchInput.setValue('CVE-2023-002')

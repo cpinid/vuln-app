@@ -5,6 +5,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.models import (
+    WazuhAgent,
+    WazuhGroup,
     TimelineCacheRecord,
     VulnerabilityHistory,
     WazuhConnection,
@@ -197,7 +199,7 @@ def test_options_returns_agents_and_cves(client, db_session):
     _as(ADMIN)
 
     data = client.get(f"/timeline/cache/{conn.id}/options").json()
-    assert data == {"agents": ["alpha", "beta"], "vulnerabilities": ["CVE-A", "CVE-B"]}
+    assert data == {"agents": ["alpha", "beta"], "vulnerabilities": ["CVE-A", "CVE-B"], "groups": []}
 
 
 def test_options_without_groups_returns_empty(client, db_session):
@@ -206,7 +208,28 @@ def test_options_without_groups_returns_empty(client, db_session):
     _as(SimpleNamespace(id=99, role="user"))
 
     data = client.get(f"/timeline/cache/{conn.id}/options").json()
-    assert data == {"agents": [], "vulnerabilities": []}
+    assert data == {"agents": [], "vulnerabilities": [], "groups": []}
+
+
+def test_records_can_be_filtered_by_group_in_database(client, db_session):
+    conn = _connection(db_session)
+    group = WazuhGroup(connection_id=conn.id, group_name="infra", agent_count=1, deleted=False)
+    db_session.add(group)
+    db_session.flush()
+    agent = WazuhAgent(connection_id=conn.id, name="server-1", status="active")
+    agent.groups = [group]
+    db_session.add(agent)
+    selected = _vuln(db_session, conn, cve="CVE-INFRA", agent="server-1")
+    _vuln(db_session, conn, cve="CVE-OTHER", agent="server-2")
+    db_session.commit()
+    _as(ADMIN)
+
+    data = client.get(f"/timeline/cache/{conn.id}/records?group_ids={group.id}").json()
+    assert data["total"] == 1
+    assert [item["id"] for item in data["items"]] == [selected.id]
+
+    options = client.get(f"/timeline/cache/{conn.id}/options").json()
+    assert options["groups"] == [{"id": group.id, "name": "infra"}]
 
 
 # --- copia en segundo plano ---------------------------------------------

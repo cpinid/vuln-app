@@ -158,25 +158,25 @@ describe('DashboardTimeline.vue', () => {
     timelineMocks.build.mockResolvedValue({ initialZoom: { slotHours: 12, label: '12h' } })
   })
 
-  it('construye filas con intervalos resueltos, reabiertos y registros históricos', async () => {
+  it('construye filas con colores por estado y fechas exactas de transición', async () => {
     const wrapper = mountTimeline()
     const gantt = wrapper.findComponent(GanttStub)
 
     expect(gantt.exists()).toBe(true)
     expect(gantt.props('items').map(item => item.cve)).toEqual(['CVE-2026-0001', 'CVE-2026-0002'])
-    expect(gantt.props('items')[0].activeSpans).toHaveLength(2)
-    expect(gantt.props('items')[0].activeSpans[0].details[0].status).toBe('RESOLVED')
-    expect(gantt.props('items')[0].activeSpans[1].details[0].timeline_event_label).toBe('REOPENED')
-    expect(gantt.props('items')[1].activeSpans[0].details[0].resolved_at).toBeNull()
+    expect(gantt.props('items')[0].stateSpans.map(span => span.state)).toEqual(['active', 'resolved', 'active'])
+    expect(gantt.props('items')[0].eventMarkers.map(event => event.action)).toEqual(['DETECTED', 'RESOLVED', 'REOPENED'])
+    expect(gantt.props('items')[0].eventMarkers[1].dateLabel).toContain('05-02')
+    expect(gantt.props('items')[1].eventMarkers.at(-1).estimated).toBe(true)
 
     gantt.vm.$emit('open-slot', { cardLabel: 'Actividad de hoy', details: [{ cve_id: 'CVE-1' }] })
     await nextTick()
     expect(wrapper.findComponent(ModalStub).props('show')).toBe(true)
     expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toBe('Actividad de hoy')
 
-    gantt.vm.$emit('select-cell', { item: { cve: 'CVE-2026-0001' }, span: { startMonth: 0, details: [] } })
+    gantt.vm.$emit('select-cell', { item: { cve: 'CVE-2026-0001' }, event: { label: 'RESUELTO', dateLabel: '05-02-2026', details: [] } })
     await nextTick()
-    expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toContain('CVE-2026-0001')
+    expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toContain('05-02-2026')
   })
 
   it('renderiza las filas del Gantt por bloques de 500 registros', async () => {
@@ -198,7 +198,7 @@ describe('DashboardTimeline.vue', () => {
     expect(wrapper.text()).toContain('Mostrando 501–505 de 505 registros')
   })
 
-  it('carga las opciones de filtros y delega la construcción y la navegación', async () => {
+  it('carga las opciones de filtros y construye la vista sin controles de zoom', async () => {
     const wrapper = mountTimeline()
     await wrapper.find('[data-test="select-connection"]').trigger('click')
     await flushPromises()
@@ -209,8 +209,7 @@ describe('DashboardTimeline.vue', () => {
     await wrapper.find('[data-test="build"]').trigger('click')
     await flushPromises()
     expect(timelineMocks.build).toHaveBeenCalledOnce()
-    expect(timelineMocks.setZoomLevel).toHaveBeenCalledWith({ slotHours: 12, label: '12h' })
-    expect(timelineMocks.normalizeViewIndex).toHaveBeenCalled()
+    expect(wrapper.findComponent(GanttStub).props('yearLabel')).toBe(String(new Date().getFullYear()))
   })
 
   it('no descarga el historial al seleccionar conexión; espera a generar vista', async () => {

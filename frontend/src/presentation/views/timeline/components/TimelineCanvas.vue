@@ -1,52 +1,9 @@
 <template>
   <div class="timeline-canvas card">
-    <!-- Barra superior de navegación y controles de Zoom -->
+    <!-- Encabezado del período -->
     <div class="canvas-header">
-      <div class="canvas-nav-controls">
-        <button
-          type="button"
-          class="btn-icon"
-          :disabled="!canMoveLeft"
-          @click="emit('move-left')"
-          title="Mover hacia la izquierda"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
-        </button>
-
-        <button
-          type="button"
-          class="btn-icon"
-          :disabled="!canZoomOut"
-          @click="emit('zoom-out')"
-          title="Alejar Zoom"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
-        </button>
-
-        <button
-          type="button"
-          class="btn-icon"
-          :disabled="!canZoomIn"
-          @click="emit('zoom-in')"
-          title="Acercar Zoom"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
-        </button>
-
-        <button
-          type="button"
-          class="btn-icon"
-          :disabled="!canMoveRight"
-          @click="emit('move-right')"
-          title="Mover hacia la derecha"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
-        </button>
-      </div>
-
-      <div class="canvas-info" v-if="yearLabel || activeZoom?.label">
+      <div class="canvas-info" v-if="yearLabel">
         <span v-if="yearLabel" class="year-label">{{ yearLabel }}</span>
-        <span v-if="activeZoom?.label" class="zoom-badge">· {{ activeZoom.label }}</span>
       </div>
     </div>
 
@@ -70,6 +27,12 @@
 
     <!-- Si se pasan items de matriz Gantt/continua, renderizar la pista continua -->
     <div v-if="items.length > 0" class="continuous-section">
+      <div class="timeline-legend" aria-label="Estados de vulnerabilidad">
+        <span>🟠 Activo / pendiente</span>
+        <span>🔵 Reactivado</span>
+        <span>🟢 Resuelto</span>
+        <span>Enfoca o selecciona un punto para ver la fecha exacta.</span>
+      </div>
       <div class="chart-wrapper">
         <div class="timeline-axis-header">
           <div class="cve-col-header">Identificador CVE</div>
@@ -96,12 +59,25 @@
             </div>
             <div class="track-area">
               <div
-                v-for="(span, sIdx) in row.activeSpans || []"
+                v-for="(span, sIdx) in row.stateSpans || []"
                 :key="sIdx"
-                class="active-segment"
-                :style="calcSpanStyle(span)"
-                @click="emit('select-cell', { item: row, span })"
-              ></div>
+                class="state-segment"
+                :class="span.state"
+                :style="{ left: `${span.left}%`, width: `${span.width}%` }"
+                :title="span.state === 'active' ? 'Activo / pendiente' : 'Resuelto'"
+              />
+              <button
+                v-for="(event, eventIndex) in row.eventMarkers || []"
+                :key="`event-${eventIndex}`"
+                type="button"
+                class="event-marker"
+                :class="event.action === 'RESOLVED' || event.action === 'RESOLVED_ESTIMATED' ? 'resolved' : event.action === 'REOPENED' ? 'reopened' : 'detected'"
+                :style="{ left: `${event.left}%` }"
+                :aria-label="`${event.label} ${event.dateLabel}`"
+                @click="emit('select-cell', { item: row, event })"
+              >
+                <span class="event-tooltip">{{ event.label }} · {{ event.dateLabel }}{{ event.estimated ? ' (estimado)' : '' }}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -118,20 +94,11 @@ const props = defineProps({
   visibleSlots: { type: Array, default: () => [] },
   paintedCount: { type: Number, default: 0 },
   yearLabel: { type: String, default: '' },
-  activeZoom: { type: Object, default: () => ({ label: '' }) },
-  canMoveLeft: { type: Boolean, default: false },
-  canMoveRight: { type: Boolean, default: false },
-  canZoomIn: { type: Boolean, default: false },
-  canZoomOut: { type: Boolean, default: false },
   items: { type: Array, default: () => [] },
   year: { type: Number, default: 2026 }
 })
 
 const emit = defineEmits([
-  'move-left',
-  'move-right',
-  'zoom-in',
-  'zoom-out',
   'open-slot',
   'select-cell'
 ])
@@ -142,15 +109,6 @@ const stageStyle = computed(() => ({
   '--slot-count': props.visibleSlots.length
 }))
 
-const calcSpanStyle = (span) => {
-  const leftPercent = (span.startMonth / 12) * 100
-  const durationMonths = (span.endMonth - span.startMonth + 1)
-  const widthPercent = (durationMonths / 12) * 100
-  return {
-    left: `${leftPercent}%`,
-    width: `${widthPercent}%`
-  }
-}
 </script>
 
 <style scoped>
@@ -168,11 +126,6 @@ const calcSpanStyle = (span) => {
   margin-bottom: 1rem;
 }
 
-.canvas-nav-controls {
-  display: flex;
-  gap: 0.5rem;
-}
-
 .canvas-info {
   display: flex;
   align-items: center;
@@ -185,30 +138,6 @@ const calcSpanStyle = (span) => {
   display: inline-flex;
   align-items: center;
   line-height: 1.2;
-}
-
-.zoom-badge {
-  padding: 0.2rem 0.45rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-muted);
-  font-size: 0.72rem;
-}
-
-.btn-icon {
-  background: var(--bg-dark);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  padding: 0.4rem 0.6rem;
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-}
-
-.btn-icon:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .ig-stage {
@@ -347,12 +276,66 @@ const calcSpanStyle = (span) => {
   background: rgba(255, 255, 255, 0.02);
 }
 
-.active-segment {
+.state-segment {
   position: absolute;
   top: 2px;
   bottom: 2px;
-  background-color: #00ff00;
   border-radius: 3px;
+}
+
+.state-segment.active { background-color: #f59e0b; }
+.state-segment.resolved { background-color: #22c55e; }
+
+.event-marker {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  width: 12px;
+  height: 24px;
+  padding: 0;
+  transform: translateX(-50%);
+  border: 0;
+  background: transparent;
   cursor: pointer;
+}
+
+.event-marker::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.event-marker.resolved::before { background: #22c55e; }
+.event-marker.reopened::before { background: #3b82f6; }
+
+.event-tooltip {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 3px);
+  transform: translateX(-50%);
+  padding: 0.3rem 0.45rem;
+  border-radius: 4px;
+  color: white;
+  background: #111827;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.event-marker:hover .event-tooltip,
+.event-marker:focus-visible .event-tooltip { display: block; }
+
+.timeline-legend {
+  display: flex;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  color: var(--text-muted);
+  font-size: 0.72rem;
 }
 </style>
