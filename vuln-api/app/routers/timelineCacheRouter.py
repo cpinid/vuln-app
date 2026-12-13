@@ -223,7 +223,7 @@ def get_cache_records(
     total = source_query.count()
     cached_total = db.query(TimelineCacheRecord.id).filter_by(connection_id=connection_id).count()
     if cached_total >= db.query(WazuhVulnerability.id).filter_by(connection_id=connection_id).count() and cached_total:
-        allowed_ids = source_query.with_entities(WazuhVulnerability.id).subquery()
+        allowed_ids = source_query.with_entities(WazuhVulnerability.id)
         page = db.query(TimelineCacheRecord).filter(
             TimelineCacheRecord.connection_id == connection_id,
             TimelineCacheRecord.vulnerability_id.in_(allowed_ids),
