@@ -1,9 +1,11 @@
 
 import { computed, nextTick, ref, shallowRef, unref } from 'vue'
-import vulnService from '../../../application/services/vulnService'
+import timelineService from '../../../application/services/timelineService'
 import { DAY_MS, HOUR_MS, alignHour, fmtDDMM, fmtHour, fmtYear } from './timelineFormatters'
 
 const LIMIT = 500
+const API_PAGES_PER_BATCH = 10
+const RECORDS_PER_BATCH = LIMIT * API_PAGES_PER_BATCH
 const PROCESS_BATCH_SIZE = 500
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0))
 const MIN_TIMELINE_MS = Date.UTC(2000, 0, 1)
@@ -54,37 +56,34 @@ const getPageProgress = (pageLength, dataLength, expectedTotal) => {
   }
 }
 
-const fetchVulnerabilityPages = async (connectionId, onProgress) => {
+const fetchVulnerabilityPages = async (connectionId, startSkip, onProgress) => {
   const data = []
-  let skip = 0
+  let skip = startSkip
   let expectedTotal = null
   let truncatedWithoutTotal = false
 
-  while (true) {
-    const response = await vulnService.getVulns({
-      connectionId,
-      skip,
-      limit: LIMIT,
-      include_history: true
-    })
-    const page = Array.isArray(response.data) ? response.data : []
-    const totalHeader = response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count']
-    const parsedTotal = Number(totalHeader)
-
+  for (let pageIndex = 0; pageIndex < API_PAGES_PER_BATCH; pageIndex += 1) {
+    const response = await timelineService.getPage(connectionId, skip, LIMIT)
+    const body = response.data
+    const page = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : []
+    const parsedTotal = Number(body?.total ?? response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count'])
     if (Number.isFinite(parsedTotal) && parsedTotal >= 0) expectedTotal = parsedTotal
 
     data.push(...page)
     skip += page.length
-    onProgress?.(data.length, expectedTotal)
+    onProgress?.(skip, expectedTotal)
 
-    const progress = getPageProgress(page.length, data.length, expectedTotal)
+    const progress = getPageProgress(page.length, skip, expectedTotal)
     truncatedWithoutTotal = truncatedWithoutTotal || progress.truncated
-    if (progress.done) break
+    if (progress.done || page.length === 0) break
   }
 
   return {
     data,
-    truncated: truncatedWithoutTotal || (expectedTotal !== null && data.length < expectedTotal)
+    nextSkip: skip,
+    total: expectedTotal,
+    done: expectedTotal !== null ? skip >= expectedTotal : data.length < API_PAGES_PER_BATCH * LIMIT,
+    truncated: truncatedWithoutTotal
   }
 }
 
@@ -118,6 +117,10 @@ export default function useTimelineData({
   const cachedConnectionId = ref(null)
   const hasConnectionCache = ref(false)
   const connectionDataTruncated = ref(false)
+  const connectionDataTotal = ref(0)
+  let nextSkip = 0
+  let connectionDataDone = false
+  const processedConnectionCount = ref(0)
   const inFlightLoads = new Map()
 
   const defaultZoom = { slotHours: 24, label: '1d' }
@@ -349,25 +352,34 @@ export default function useTimelineData({
     cachedConnectionId.value = null
     hasConnectionCache.value = false
     connectionDataTruncated.value = false
+    connectionDataTotal.value = 0
+    nextSkip = 0
+    connectionDataDone = false
+    processedConnectionCount.value = 0
     snapshotCache.value.clear()
     hasBuilt.value = false
   }
 
-  const fetchConnectionVulns = async ({ force = false } = {}) => {
+  const fetchConnectionVulns = async ({ force = false, next = false } = {}) => {
     const connectionId = selectedConnection.value
 
     if (!connectionId) return []
 
     if (
-      !force &&
+      !force && !next &&
       hasConnectionCache.value &&
       String(cachedConnectionId.value) === String(connectionId)
     ) {
-      if (connectionDataTruncated.value) {
-        warningMessage.value =
-          `Se alcanzaron ${LIMIT} registros. El análisis puede estar truncado.`
-      }
       return connectionData.value
+    }
+
+    if (next && connectionDataDone) return connectionData.value
+    if (force) {
+      connectionData.value = []
+      nextSkip = 0
+      connectionDataDone = false
+      connectionDataTotal.value = 0
+      hasConnectionCache.value = false
     }
 
     const connectionKey = String(connectionId)
@@ -376,21 +388,24 @@ export default function useTimelineData({
     loading.value = true
     const loadPromise = (async () => {
       try {
-        const { data, truncated } = await fetchVulnerabilityPages(connectionId, (loaded, total) => {
+        const { data, nextSkip: pageSkip, total, done, truncated } = await fetchVulnerabilityPages(connectionId, nextSkip, (loaded, total) => {
           loadingMessage.value = total
             ? `Descargando ${loaded.toLocaleString('es-CL')} de ${total.toLocaleString('es-CL')} vulnerabilidades…`
             : `Descargando ${loaded.toLocaleString('es-CL')} vulnerabilidades…`
         })
         if (String(selectedConnection.value) === connectionKey) {
-          connectionData.value = data
+          connectionData.value = [...connectionData.value, ...data]
           cachedConnectionId.value = connectionId
           hasConnectionCache.value = true
           connectionDataTruncated.value = truncated
+          connectionDataTotal.value = total || connectionData.value.length
+          nextSkip = pageSkip
+          connectionDataDone = done
           if (truncated) {
             warningMessage.value = `Se alcanzaron ${LIMIT} registros. El análisis puede estar truncado.`
           }
         }
-        return data
+        return connectionData.value
       } finally {
         inFlightLoads.delete(connectionKey)
         loading.value = isBuilding || inFlightLoads.size > 0
@@ -428,12 +443,15 @@ export default function useTimelineData({
     const processed = []
     for (let start = 0; start < vulns.length; start += PROCESS_BATCH_SIZE) {
       const end = Math.min(start + PROCESS_BATCH_SIZE, vulns.length)
-      processed.push(...vulns.slice(start, end).map(vuln => ({
-        ...vuln,
-        historySorted: [...(vuln.history || [])]
-          .filter(item => isValidTimelineTime(new Date(item.timestamp).getTime()))
-          .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
-      })))
+      processed.push(...vulns.slice(start, end).map(vuln => {
+        const { history, ...record } = vuln
+        return {
+          ...record,
+          historySorted: [...(history || [])]
+            .filter(item => isValidTimelineTime(new Date(item.timestamp).getTime()))
+            .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime())
+        }
+      }))
       loadingMessage.value = `Preparando historial: ${end.toLocaleString('es-CL')} de ${vulns.length.toLocaleString('es-CL')}…`
       if (end < vulns.length) await yieldToBrowser()
     }
@@ -524,7 +542,8 @@ export default function useTimelineData({
       loadingMessage.value = 'Procesando vulnerabilidades…'
       await nextTick()
       const data = await fetchConnectionVulns()
-      const filteredVulns = filterVulnerabilities(data)
+      processedConnectionCount.value = Math.min(data.length, RECORDS_PER_BATCH)
+      const filteredVulns = filterVulnerabilities(data.slice(0, processedConnectionCount.value))
 
       filteredVulnsData.value = await processVulnerabilities(filteredVulns)
 
@@ -549,51 +568,24 @@ export default function useTimelineData({
     }
   }
 
-  const exportSavedView = () => {
-    const vulnerabilityIndexes = new Map(filteredVulnsData.value.map((vuln, index) => [vuln, index]))
-    return {
-      // `historySorted` is the normalized history needed to rebuild events;
-      // omitting raw `history` avoids storing every event twice.
-      filteredVulnsData: filteredVulnsData.value.map(({ history, ...vuln }) => vuln),
-      rangeStartMs: rangeStartMs.value,
-      rangeEndMs: rangeEndMs.value,
-      events: changeEvents.value.map(event => [
-        event.ms,
-        event.kind,
-        vulnerabilityIndexes.get(event.vulnerability),
-        event.at,
-        event.label,
-        event.source
-      ]),
-      latestSnap: {
-        total: latestSnap.value.total,
-        pending: latestSnap.value.pending,
-        resolved: latestSnap.value.resolved
-      }
-    }
-  }
-
-  const restoreSavedView = async payload => {
-    if (!payload || !Array.isArray(payload.filteredVulnsData) || !Array.isArray(payload.events) || !payload.rangeStartMs || !payload.rangeEndMs) {
-      throw new Error('La vista guardada no tiene un formato válido')
-    }
+  const loadMore = async () => {
+    if (!hasBuilt.value || loading.value || processedConnectionCount.value >= connectionData.value.length && connectionDataDone) return
     isBuilding = true
-    resetBuildState()
+    loading.value = true
     try {
-      filteredVulnsData.value = payload.filteredVulnsData
-      rangeStartMs.value = payload.rangeStartMs
-      rangeEndMs.value = payload.rangeEndMs
-      loadingMessage.value = 'Cargando vista guardada…'
-      await nextTick()
-      const events = payload.events.map(([ms, kind, vulnerabilityIndex, at, label, source]) => ({
-        ms,
-        kind,
-        vulnerability: filteredVulnsData.value[vulnerabilityIndex],
-        at,
-        label,
-        source
-      })).filter(event => event.vulnerability)
-      return await finalizeBuild(events, payload.latestSnap || null)
+      if (processedConnectionCount.value >= connectionData.value.length && !connectionDataDone) {
+        await fetchConnectionVulns({ next: true })
+      }
+      const chunkEnd = Math.min(processedConnectionCount.value + RECORDS_PER_BATCH, connectionData.value.length)
+      const nextChunk = filterVulnerabilities(connectionData.value.slice(processedConnectionCount.value, chunkEnd))
+      processedConnectionCount.value = chunkEnd
+      if (!nextChunk.length && connectionDataDone) return
+      const processed = await processVulnerabilities(nextChunk)
+      filteredVulnsData.value = [...filteredVulnsData.value, ...processed]
+      const events = await buildChangeEvents(processed)
+      changeEvents.value = [...changeEvents.value, ...events].sort((a, b) => a.ms - b.ms)
+      snapshotCache.value.clear()
+      latestSnap.value = await snapshotAtAsync(rangeEndMs.value)
     } finally {
       isBuilding = false
       loading.value = inFlightLoads.size > 0
@@ -615,7 +607,9 @@ export default function useTimelineData({
     fetchConnectionVulns,
     snapshotAt,
     invalidateCache,
-    exportSavedView,
-    restoreSavedView
+    loadMore,
+    hasMore: computed(() => processedConnectionCount.value < connectionData.value.length || hasConnectionCache.value && !connectionDataDone),
+    loadedCount: processedConnectionCount,
+    totalCount: connectionDataTotal
   }
 }

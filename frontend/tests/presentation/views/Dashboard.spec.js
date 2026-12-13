@@ -1052,8 +1052,14 @@ describe('Dashboard.vue', () => {
             const wrapper = mount(Dashboard)
             await flushPromises()
 
-            const oneDayAgo = new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString()
-            expect(wrapper.vm.isNew(oneDayAgo)).toBe(true)
+            const fixedNow = Date.now()
+            const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow)
+            try {
+                const oneDayAgo = new Date(fixedNow - 1000 * 60 * 60 * 24).toISOString()
+                expect(wrapper.vm.isNew(oneDayAgo)).toBe(true)
+            } finally {
+                nowSpy.mockRestore()
+            }
         })
 
         it('returns false for dates older than 24 hours', async () => {

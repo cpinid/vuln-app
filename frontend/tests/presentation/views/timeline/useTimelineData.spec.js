@@ -2,11 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref } from 'vue'
 import useTimelineData from '@/presentation/views/timeline/useTimelineData'
 import vulnService from '@/application/services/vulnService'
+import timelineService from '@/application/services/timelineService'
 
 vi.mock('@/application/services/vulnService', () => ({
   default: {
     getVulns: vi.fn()
   }
+}))
+
+vi.mock('@/application/services/timelineService', () => ({
+  default: { getPage: vi.fn() }
 }))
 
 describe('useTimelineData', () => {
@@ -19,6 +24,11 @@ describe('useTimelineData', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    timelineService.getPage.mockImplementation(async (connectionId, skip, limit) => {
+      const response = await vulnService.getVulns({ connectionId, skip, limit, include_history: true })
+      const total = response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count']
+      return { data: { items: Array.isArray(response.data) ? response.data : [], total } }
+    })
     vi.useFakeTimers()
     vi.setSystemTime(MOCK_DATE)
 
@@ -402,6 +412,29 @@ describe('useTimelineData', () => {
   })
 
   describe('fetchConnectionVulns function', () => {
+    it('loads ten API pages at a time and fetches the next batch only on demand', async () => {
+      vi.useRealTimers()
+      const pageRows = Array.from({ length: 500 }, (_, index) => ({
+        id: index + 1,
+        agent_name: 'srv-01',
+        cve_id: `CVE-2026-${index}`,
+        first_seen: '2026-03-07T10:00:00Z',
+        history: []
+      }))
+      timelineService.getPage.mockResolvedValue({ data: { items: pageRows, total: 10500 } })
+      const batchedTimeline = useTimelineData(defaultProps)
+
+      await batchedTimeline.build()
+      expect(timelineService.getPage).toHaveBeenCalledTimes(10)
+      expect(batchedTimeline.loadedCount.value).toBe(5000)
+      expect(batchedTimeline.hasMore.value).toBe(true)
+
+      await batchedTimeline.loadMore()
+      expect(timelineService.getPage).toHaveBeenCalledTimes(20)
+      expect(batchedTimeline.loadedCount.value).toBe(10000)
+      expect(batchedTimeline.hasMore.value).toBe(true)
+    }, 15000)
+
     it('deduplicates overlapping history downloads for the same connection', async () => {
       vulnService.getVulns.mockResolvedValueOnce({
         data: mockVulnData,

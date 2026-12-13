@@ -16,7 +16,7 @@
       :selected-vulns="selectedVulns"
       :date-from="dateFrom"
       :date-to="dateTo"
-      :loading="loading"
+      :loading="loading || refreshingCache"
       @update:selected-connection="selectedConnection = $event"
       @update:selected-agents="selectedAgents = $event"
       @update:selected-vulns="selectedVulns = $event"
@@ -28,9 +28,10 @@
 
     <div v-if="errorMessage" class="status-banner status-error">{{ errorMessage }}</div>
     <div v-if="warningMessage" class="status-banner status-warning">{{ warningMessage }}</div>
+    <div v-if="(loading || refreshingCache) && hasBuilt" class="status-banner status-progress">{{ loadingMessage || 'Cargando más registros…' }}</div>
 
     <div v-if="!hasBuilt" class="card timeline-empty-card">
-      <p v-if="loading">{{ loadingMessage || 'Analizando historial de vulnerabilidades…' }}</p>
+      <p v-if="loading || refreshingCache">{{ loadingMessage || 'Preparando historial de vulnerabilidades…' }}</p>
       <template v-else>
         <h3>Sin datos para mostrar</h3>
         <p>Selecciona una conexión y presiona «Generar Vista».</p>
@@ -40,6 +41,9 @@
     <div v-else-if="timelineSlots.length === 0 && timelineRows.length === 0" class="card timeline-empty-card">
       <h3>No hay actividad histórica en el período seleccionado</h3>
       <p>Amplía el rango de fechas e inténtalo nuevamente.</p>
+      <button v-if="hasMore" type="button" class="btn timeline-load-more" :disabled="loading" @click="loadNextChunk">
+        {{ loading ? (loadingMessage || 'Cargando…') : 'Cargar siguientes 10 páginas' }}
+      </button>
     </div>
 
     <template v-else>
@@ -48,6 +52,10 @@
         :painted-count="paintedCount"
         :latest-snap="latestSnap"
       />
+      <p class="timeline-load-summary">{{ loadedCount.toLocaleString('es-CL') }} de {{ totalCount.toLocaleString('es-CL') }} vulnerabilidades cargadas en esta conexión.</p>
+      <button v-if="hasMore" type="button" class="btn timeline-load-more" :disabled="loading" @click="loadNextChunk">
+        {{ loading ? (loadingMessage || 'Cargando…') : 'Cargar siguientes 10 páginas' }}
+      </button>
       <div v-if="timelineRows.length" class="timeline-row-pager">
         <span>Mostrando {{ rowStart + 1 }}–{{ rowEnd }} de {{ timelineRows.length }} registros</span>
         <button type="button" class="btn" :disabled="timelinePage <= 1" @click="timelinePage--">Anterior</button>
@@ -83,7 +91,7 @@
 </template>
 
 <script setup>
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import useTimelineData from '../timeline/useTimelineData'
 import useTimelineNavigation from '../timeline/useTimelineNavigation'
 import TimelineFilters from '../timeline/components/TimelineFilters.vue'
@@ -102,7 +110,6 @@ const selectedAgents = ref([])
 const selectedVulns = ref([])
 const agentOptions = ref([])
 const vulnOptions = ref([])
-const connectionVulns = shallowRef([])
 const today = new Date()
 const todayInput = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 const dateFrom = ref(`${today.getFullYear()}-01-01`)
@@ -110,7 +117,8 @@ const dateTo = ref(todayInput)
 const modalOpen = ref(false)
 const selectedEvent = ref(null)
 const timelinePage = ref(1)
-const ROWS_PER_PAGE = 100
+const ROWS_PER_PAGE = 500
+const refreshingCache = ref(false)
 
 const {
   loading,
@@ -123,10 +131,11 @@ const {
   warningMessage,
   filteredVulnsData,
   build,
-  fetchConnectionVulns,
   invalidateCache,
-  exportSavedView,
-  restoreSavedView
+  loadMore,
+  hasMore,
+  loadedCount,
+  totalCount
 } = useTimelineData({
   selectedConnection,
   selectedAgents,
@@ -294,7 +303,20 @@ const timelinePageCount = computed(() => Math.max(1, Math.ceil(timelineRows.valu
 const rowStart = computed(() => (timelinePage.value - 1) * ROWS_PER_PAGE)
 const rowEnd = computed(() => Math.min(rowStart.value + ROWS_PER_PAGE, timelineRows.value.length))
 const visibleTimelineRows = computed(() => timelineRows.value.slice(rowStart.value, rowEnd.value))
-watch(timelineRows, () => { timelinePage.value = 1 })
+watch(timelinePage, async page => {
+  const loadedPages = Math.ceil(timelineRows.value.length / ROWS_PER_PAGE)
+  if (hasMore.value && !loading.value && page >= Math.max(5, loadedPages - 5)) {
+    await loadNextChunk()
+  }
+})
+
+const loadNextChunk = async () => {
+  try {
+    await loadMore()
+  } catch (error) {
+    errorMessage.value = error.message || 'No se pudo cargar el siguiente bloque.'
+  }
+}
 
 const yearLabel = computed(() => {
   if (!timelineSlots.value.length) return String(displayYear.value)
@@ -308,55 +330,33 @@ const onConnectionChange = async () => {
   selectedVulns.value = []
   agentOptions.value = []
   vulnOptions.value = []
-  connectionVulns.value = []
   errorMessage.value = ''
   warningMessage.value = ''
   invalidateCache()
-  connectionVulns.value = []
 }
 
 const buildTimeline = async () => {
   if (!selectedConnection.value) return
   try {
-    const filters = {
-      dateFrom: dateFrom.value,
-      dateTo: dateTo.value,
-      agents: selectedAgents.value,
-      vulnerabilities: selectedVulns.value
+    timelinePage.value = 1
+    let cacheUpdating = false
+    if (localStorage.getItem('role') === 'admin') {
+      refreshingCache.value = true
+      const refresh = await timelineService.refreshCache(selectedConnection.value)
+      cacheUpdating = refresh.data.status === 'started' || refresh.data.status === 'running'
+      refreshingCache.value = false
     }
-    const key = timelineService.filterKey(filters)
-    let result
-    let cacheHit = false
-    try {
-      const cached = await timelineService.getSavedView(selectedConnection.value, key)
-      result = await restoreSavedView(cached.data.payload)
-      agentOptions.value = cached.data.payload.agentOptions || []
-      vulnOptions.value = cached.data.payload.vulnOptions || []
-      cacheHit = true
-    } catch (error) {
-      if (error.response?.status && error.response.status !== 404) throw error
-      result = await build()
-    }
-    if (!cacheHit) {
-      const data = await fetchConnectionVulns()
-      connectionVulns.value = data
-      agentOptions.value = [...new Set(data.map(vuln => vuln.agent_name).filter(Boolean))].sort()
-      vulnOptions.value = [...new Set(data.map(vuln => vuln.cve_id).filter(Boolean))].sort()
-      try {
-        await timelineService.saveView(selectedConnection.value, key, {
-          ...exportSavedView(),
-          agentOptions: agentOptions.value,
-          vulnOptions: vulnOptions.value
-        })
-      } catch (error) {
-        console.warn('No se pudo guardar la vista procesada', error)
-        warningMessage.value = 'La vista se generó, pero no se pudo guardar para reutilizarla.'
-      }
-    }
+    const result = await build()
+    const options = await timelineService.getOptions(selectedConnection.value)
+    agentOptions.value = options.data.agents || []
+    vulnOptions.value = options.data.vulnerabilities || []
+    if (cacheUpdating) warningMessage.value = 'Verificación de Wazuh y actualización de la caché en segundo plano; la vista carga por bloques desde la base de datos.'
     setZoomLevel(result.initialZoom)
     normalizeViewIndex()
   } catch (error) {
-    // useTimelineData publica el error para mostrarlo en el banner.
+    errorMessage.value = error.message || 'No se pudo preparar la línea de tiempo.'
+  } finally {
+    refreshingCache.value = false
   }
 }
 
@@ -432,6 +432,16 @@ defineExpose({ refresh })
   font-size: 0.85rem;
 }
 
+.timeline-load-summary {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.timeline-load-more {
+  align-self: flex-start;
+}
+
 .status-banner {
   border-radius: var(--radius-sm);
   padding: 0.7rem 0.9rem;
@@ -450,5 +460,10 @@ defineExpose({ refresh })
   color: var(--warning);
   background: var(--warning-bg);
   border-color: rgba(217, 119, 6, 0.25);
+}
+
+.status-progress {
+  color: var(--primary);
+  background: var(--bg-panel);
 }
 </style>

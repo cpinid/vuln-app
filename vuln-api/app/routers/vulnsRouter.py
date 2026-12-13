@@ -15,7 +15,6 @@ from app.models.userGroupsModel import UserGroups
 from app.models.wazuhGroupModel import WazuhGroup
 from app.models.userModel import User
 from app.models.wazuhConnection import WazuhConnection
-from app.models.savedTimelineView import SavedTimelineView
 from app.services.authService import get_current_user
 from app.services.cryptoService import decrypt
 from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer, sync_agents_and_groups
@@ -57,7 +56,6 @@ def _sync_all_connections():
                 # El servicio confirma la transacción de esta conexión y devuelve
                 # [vulnerabilidades procesadas, grupos procesados, agentes procesados].
                 count_list = sync_from_indexer(db, conn)
-                db.query(SavedTimelineView).filter_by(connection_id=conn.id).delete(synchronize_session=False)
                 print(count_list)
                 vuln_count = count_list[0]
                 group_count = count_list[1] #Cantidad de grupos contados
@@ -139,7 +137,6 @@ def sync_all_connections(
             )
 
             count = process_wazuh_vulnerabilities(db, conn.id, raw_vulns)
-            db.query(SavedTimelineView).filter_by(connection_id=conn.id).delete(synchronize_session=False)
             db.commit()
             results.append({"connection": conn.name, "synced": count, "groups": group_count, "agents": agent_count, "ok": True})
         except Exception:

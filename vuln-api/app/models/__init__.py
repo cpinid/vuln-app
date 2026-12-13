@@ -7,4 +7,4 @@ from .wazuhConnection import WazuhConnection
 # create_all pueda crear agents y agent_groups durante el arranque del backend.
 from .agentModel import WazuhAgent
 from .wazuhGroupModel import WazuhGroup
-from .savedTimelineView import SavedTimelineView
+from .timelineCacheRecord import TimelineCacheRecord

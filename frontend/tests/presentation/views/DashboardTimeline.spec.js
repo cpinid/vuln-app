@@ -9,8 +9,7 @@ const timelineMocks = vi.hoisted(() => ({
   build: vi.fn(),
   fetchConnectionVulns: vi.fn(),
   invalidateCache: vi.fn(),
-  exportSavedView: vi.fn(() => ({ filteredVulnsData: [], events: [], rangeStartMs: 1, rangeEndMs: 2 })),
-  restoreSavedView: vi.fn(),
+  loadMore: vi.fn(),
   setZoomLevel: vi.fn(),
   normalizeViewIndex: vi.fn(),
   moveLeft: vi.fn(),
@@ -34,8 +33,10 @@ vi.mock('@/presentation/views/timeline/useTimelineData', async () => {
       build: timelineMocks.build,
       fetchConnectionVulns: timelineMocks.fetchConnectionVulns,
       invalidateCache: timelineMocks.invalidateCache,
-      exportSavedView: timelineMocks.exportSavedView,
-      restoreSavedView: timelineMocks.restoreSavedView
+      loadMore: timelineMocks.loadMore,
+      hasMore: ref(false),
+      loadedCount: ref(timelineMocks.vulns.length),
+      totalCount: ref(timelineMocks.vulns.length)
     })
   }
 })
@@ -63,9 +64,9 @@ vi.mock('@/presentation/views/timeline/useTimelineNavigation', async () => {
 
 vi.mock('@/application/services/timelineService', () => ({
   default: {
-    filterKey: () => 'test-filter-key',
-    getSavedView: vi.fn().mockRejectedValue(new Error('cache miss')),
-    saveView: vi.fn().mockResolvedValue({})
+    getOptions: vi.fn().mockResolvedValue({ data: { agents: [], vulnerabilities: [] } }),
+    refreshCache: vi.fn().mockResolvedValue({ data: { status: 'ready' } }),
+    getCacheStatus: vi.fn().mockResolvedValue({ data: { running: false, ready: true } })
   }
 }))
 
@@ -133,6 +134,7 @@ const mountTimeline = () => mount(DashboardTimeline, {
 describe('DashboardTimeline.vue', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.removeItem('role')
     timelineMocks.vulns = [
       createVulnerability(),
       createVulnerability({
@@ -177,23 +179,23 @@ describe('DashboardTimeline.vue', () => {
     expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toContain('CVE-2026-0001')
   })
 
-  it('renderiza las filas del Gantt por páginas para no montar miles de nodos a la vez', async () => {
-    timelineMocks.vulns = Array.from({ length: 105 }, (_, index) => createVulnerability({
+  it('renderiza las filas del Gantt por bloques de 500 registros', async () => {
+    timelineMocks.vulns = Array.from({ length: 505 }, (_, index) => createVulnerability({
       id: index + 1,
       cve_id: `CVE-2026-${String(index + 1).padStart(4, '0')}`
     }))
     const wrapper = mountTimeline()
     const gantt = wrapper.findComponent(GanttStub)
 
-    expect(gantt.props('items')).toHaveLength(100)
-    expect(wrapper.text()).toContain('Mostrando 1–100 de 105 registros')
+    expect(gantt.props('items')).toHaveLength(500)
+    expect(wrapper.text()).toContain('Mostrando 1–500 de 505 registros')
 
     const nextButton = wrapper.findAll('button').find(button => button.text() === 'Siguiente')
     await nextButton.trigger('click')
     await nextTick()
 
     expect(gantt.props('items')).toHaveLength(5)
-    expect(wrapper.text()).toContain('Mostrando 101–105 de 105 registros')
+    expect(wrapper.text()).toContain('Mostrando 501–505 de 505 registros')
   })
 
   it('carga las opciones de filtros y delega la construcción y la navegación', async () => {
@@ -204,10 +206,8 @@ describe('DashboardTimeline.vue', () => {
     expect(timelineMocks.fetchConnectionVulns).not.toHaveBeenCalled()
     expect(timelineMocks.invalidateCache).toHaveBeenCalledOnce()
 
-    await wrapper.find('[data-test="select-period"]').trigger('click')
     await wrapper.find('[data-test="build"]').trigger('click')
     await flushPromises()
-    expect(timelineMocks.fetchConnectionVulns).toHaveBeenCalledOnce()
     expect(timelineMocks.build).toHaveBeenCalledOnce()
     expect(timelineMocks.setZoomLevel).toHaveBeenCalledWith({ slotHours: 12, label: '12h' })
     expect(timelineMocks.normalizeViewIndex).toHaveBeenCalled()
@@ -226,6 +226,6 @@ describe('DashboardTimeline.vue', () => {
 
     await wrapper.find('[data-test="build"]').trigger('click')
     await flushPromises()
-    expect(timelineMocks.fetchConnectionVulns).toHaveBeenCalledOnce()
+    expect(timelineMocks.build).toHaveBeenCalledOnce()
   })
 })
