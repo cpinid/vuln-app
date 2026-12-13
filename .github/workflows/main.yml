@@ -175,16 +175,16 @@ jobs:
           push: ${{ github.ref_name == 'main' }}
           tags: ${{ secrets.DOCKER_REGISTRY_URL }}/vulnapp-front:latest
 
-  # deployment:
-  #   name: Trigger Jenkins deployment
-  #   runs-on: ubuntu-latest
-  #   needs: [docker]
-  #   steps:
-  #     - name: Trigger Jenkins
-  #       uses: fjogeleit/http-request-action@v1
-  #       with:
-  #         url: ${{ secrets.JENKINS_TRIGGER_URL }}
-  #         method: 'POST'
-  #         username: ${{ secrets.JENKINS_TRIGGER_USER }}
-  #         password: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
-  #         customHeaders: '{"Content-Type": "application/json"}'
+  deployment:
+    name: Trigger Jenkins deployment
+    runs-on: ubuntu-latest
+    needs: [docker]
+    steps:
+      - name: Trigger Jenkins
+        uses: fjogeleit/http-request-action@v1
+        with:
+          url: ${{ secrets.JENKINS_TRIGGER_URL }}
+          method: 'POST'
+          username: ${{ secrets.JENKINS_TRIGGER_USER }}
+          password: ${{ secrets.JENKINS_TRIGGER_TOKEN }}
+          customHeaders: '{"Content-Type": "application/json"}'
