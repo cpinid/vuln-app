@@ -28,9 +28,9 @@
     <!-- Si se pasan items de matriz Gantt/continua, renderizar la pista continua -->
     <div v-if="items.length > 0" class="continuous-section">
       <div class="timeline-legend" aria-label="Estados de vulnerabilidad">
-        <span>🟠 Activo / pendiente</span>
-        <span>🔵 Reactivado</span>
-        <span>🟢 Resuelto</span>
+        <span>🔴 DETECTED · Pendiente</span>
+        <span>🟡 REOPENED · Reactivado</span>
+        <span>🟢 RESOLVED · Resuelto</span>
         <span>Enfoca o selecciona un punto para ver la fecha exacta.</span>
       </div>
       <div class="chart-wrapper">
@@ -308,11 +308,11 @@ const stageStyle = computed(() => ({
   height: 6px;
   border: 1px solid white;
   border-radius: 50%;
-  background: #f59e0b;
+  background: #ef4444;
 }
 
 .event-marker.resolved::before { background: #22c55e; }
-.event-marker.reopened::before { background: #3b82f6; }
+.event-marker.reopened::before { background: #f59e0b; }
 
 .event-tooltip {
   display: none;
