@@ -62,7 +62,7 @@ const loading = ref(false)
 const decodeJwtPayload = (token) => {
   try {
     const part = token.split('.')[1]
-    const base64 = part.replace(/-/g, '+').replace(/_/g, '/')
+    const base64 = part.replaceAll('-', '+').replaceAll('_', '/')
     const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
     return JSON.parse(atob(padded))
   } catch {

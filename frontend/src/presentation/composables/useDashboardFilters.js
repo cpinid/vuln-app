@@ -181,7 +181,7 @@ export default function useDashboardFilters(vulns) {
   }
 
   const getTimelineProgress = (vuln) => {
-    if (!vuln || !vuln.first_seen || !vuln.last_seen) return 0
+    if (!vuln?.first_seen || !vuln?.last_seen) return 0
     const first = new Date(vuln.first_seen).getTime()
     const last = new Date(vuln.last_seen).getTime()
     if (Number.isNaN(first) || Number.isNaN(last) || first >= last) return 0
@@ -234,9 +234,10 @@ export default function useDashboardFilters(vulns) {
       if (v.package_name) packages.add(v.package_name)
     })
 
-    agentOptions.value = Array.from(agents).sort()
-    vulnOptions.value = Array.from(cves).sort()
-    packageOptions.value = Array.from(packages).sort()
+    const byName = (a, b) => a.localeCompare(b)
+    agentOptions.value = Array.from(agents).sort(byName)
+    vulnOptions.value = Array.from(cves).sort(byName)
+    packageOptions.value = Array.from(packages).sort(byName)
   }
 
   watch(vulns, () => {

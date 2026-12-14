@@ -192,7 +192,7 @@ const fetchConnections = async () => {
     else if (res.data && Array.isArray(res.data.data)) connections.value = res.data.data
     else connections.value = res.data
   } catch (err) {
-    connsError.value = 'No se pudieron cargar las conexiones.'
+    connsError.value = err.response?.data?.detail || 'No se pudieron cargar las conexiones.'
   } finally {
     loadingConns.value = false
   }

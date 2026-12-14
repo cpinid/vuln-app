@@ -154,7 +154,7 @@ const handleChangePassword = async () => {
   loading.value = true
 
   try {
-    const { data: currentUser } = await userService.getUserMe()
+    await userService.getUserMe()
     await userService.updateMyUser({
       password: newPassword.value
     })

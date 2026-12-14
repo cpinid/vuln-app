@@ -67,7 +67,9 @@ const fetchVulnerabilityPages = async (connectionId, startSkip, groupIds, severi
     const response = await timelineService.getPage(connectionId, skip, LIMIT, groupIds, severities)
     const body = response.data
     syncAt = body?.sync_at || syncAt
-    const page = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : []
+    let page = []
+    if (Array.isArray(body)) page = body
+    else if (Array.isArray(body?.items)) page = body.items
     const parsedTotal = Number(body?.total ?? response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count'])
     if (Number.isFinite(parsedTotal) && parsedTotal >= 0) expectedTotal = parsedTotal
 
@@ -149,7 +151,7 @@ export default function useTimelineData({
     const firstDetection = vuln.historySorted.find(
       item => ['DETECTED', 'REOPENED'].includes(item.action)
     )
-    const firstDetectionMs = firstDetection ? new Date(firstDetection.timestamp).getTime() : NaN
+    const firstDetectionMs = firstDetection ? new Date(firstDetection.timestamp).getTime() : Number.NaN
     const hasUsableDetectionHistory = isValidTimelineTime(firstDetectionMs)
 
     if ((!hasUsableFirstSeen && (!hasUsableDetectionHistory || firstDetectionMs > ms)) || (hasUsableFirstSeen && firstSeenMs > ms)) {
@@ -271,6 +273,22 @@ export default function useTimelineData({
     return 'none'
   }
 
+  const buildEventBuckets = (events, baseStartMs, rangeEndMs, slotMs) => {
+    const buckets = new Map()
+    for (const event of events) {
+      if (event.ms < baseStartMs || event.ms > rangeEndMs) continue
+      const index = Math.floor((event.ms - baseStartMs) / slotMs)
+      if (!buckets.has(index)) {
+        buckets.set(index, { events: [], hasDetection: false, hasResolution: false })
+      }
+      const bucket = buckets.get(index)
+      bucket.events.push(event)
+      if (event.kind === 'detection') bucket.hasDetection = true
+      if (event.kind === 'resolution') bucket.hasResolution = true
+    }
+    return buckets
+  }
+
   const allSlots = computed(() => {
     if (
       !hasBuilt.value ||
@@ -291,18 +309,7 @@ export default function useTimelineData({
 
     // Solo recorremos intervalos con eventos. Una fecha histórica corrupta
     // no debe obligar a iterar cientos de miles de días vacíos.
-    const buckets = new Map()
-    for (const event of changeEvents.value) {
-      if (event.ms < baseStartMs || event.ms > rangeEndMs.value) continue
-      const index = Math.floor((event.ms - baseStartMs) / slotMs)
-      if (!buckets.has(index)) {
-        buckets.set(index, { events: [], hasDetection: false, hasResolution: false })
-      }
-      const bucket = buckets.get(index)
-      bucket.events.push(event)
-      if (event.kind === 'detection') bucket.hasDetection = true
-      if (event.kind === 'resolution') bucket.hasResolution = true
-    }
+    const buckets = buildEventBuckets(changeEvents.value, baseStartMs, rangeEndMs.value, slotMs)
 
     const orderedBuckets = [...buckets.entries()].sort((a, b) => a[0] - b[0])
     for (const [index, summary] of orderedBuckets) {
