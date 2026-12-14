@@ -23,6 +23,7 @@ from app.routers.vulnsRouter import _apply_group_scope
 
 router = APIRouter(prefix="/timeline/cache", tags=["Timeline cache"])
 BATCH_SIZE = 5000
+CONNECTION_NOT_FOUND = "Conexión no encontrada"
 _jobs: dict[int, dict] = {}
 _jobs_lock = Lock()
 
@@ -89,6 +90,51 @@ def _apply_selected_groups(query, db: Session, connection_id: int, user: User, g
     return query.filter(matching_agent.exists())
 
 
+def _indexer_has_new_records(db: Session, conn: WazuhConnection, connection_id: int, cached_total: int):
+    """Consulta el Indexer y, si hay más registros, los ingesta.
+
+    Devuelve ``(indexer_has_more, source_total)``; ``source_total`` es ``None``
+    cuando no hay novedades.
+    """
+    verify_domain(conn.indexer_url, DOMAINS_ALLOWLIST)
+    parsed = urlparse(conn.indexer_url)
+    base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}".rstrip("/")
+    response = requests.get(
+        f"{base_url}/{VULN_INDEX}/_count",
+        headers=get_auth_header(conn.indexer_user, decrypt(conn.indexer_password)),
+        verify=VERIFY_SSL,
+        timeout=30,
+    )
+    response.raise_for_status()
+    indexer_count = int(response.json()["count"])
+    if cached_total:
+        previous_active = db.query(TimelineCacheRecord.id).filter(
+            TimelineCacheRecord.connection_id == connection_id,
+            TimelineCacheRecord.status == "ACTIVE",
+        ).count()
+    else:
+        previous_active = db.query(WazuhVulnerability.id).filter(
+            WazuhVulnerability.connection_id == connection_id,
+            WazuhVulnerability.status == "ACTIVE",
+        ).count()
+    if indexer_count <= previous_active:
+        return False, None
+
+    raw_vulns = fetch_all_vulns(
+        conn.indexer_url,
+        conn.indexer_user,
+        decrypt(conn.indexer_password),
+    )
+    process_wazuh_vulnerabilities(db, connection_id, raw_vulns)
+    db.commit()
+    source_total = db.query(WazuhVulnerability.id).filter(
+        WazuhVulnerability.connection_id == connection_id
+    ).count()
+    with _jobs_lock:
+        _jobs[connection_id].update(total=source_total)
+    return True, source_total
+
+
 def _copy_missing_records(connection_id: int):
     db = SessionLocal()
     try:
@@ -101,41 +147,9 @@ def _copy_missing_records(connection_id: int):
         conn = db.query(WazuhConnection).filter_by(id=connection_id).first()
         if conn and conn.is_active:
             try:
-                verify_domain(conn.indexer_url, DOMAINS_ALLOWLIST)
-                parsed = urlparse(conn.indexer_url)
-                base_url = f"{parsed.scheme}://{parsed.netloc}{quote(parsed.path)}".rstrip("/")
-                response = requests.get(
-                    f"{base_url}/{VULN_INDEX}/_count",
-                    headers=get_auth_header(conn.indexer_user, decrypt(conn.indexer_password)),
-                    verify=VERIFY_SSL,
-                    timeout=30,
-                )
-                response.raise_for_status()
-                indexer_count = int(response.json()["count"])
-                if cached_total:
-                    previous_active = db.query(TimelineCacheRecord.id).filter(
-                        TimelineCacheRecord.connection_id == connection_id,
-                        TimelineCacheRecord.status == "ACTIVE",
-                    ).count()
-                else:
-                    previous_active = db.query(WazuhVulnerability.id).filter(
-                        WazuhVulnerability.connection_id == connection_id,
-                        WazuhVulnerability.status == "ACTIVE",
-                    ).count()
-                if indexer_count > previous_active:
-                    raw_vulns = fetch_all_vulns(
-                        conn.indexer_url,
-                        conn.indexer_user,
-                        decrypt(conn.indexer_password),
-                    )
-                    process_wazuh_vulnerabilities(db, connection_id, raw_vulns)
-                    db.commit()
-                    indexer_has_more = True
-                    source_total = db.query(WazuhVulnerability.id).filter(
-                        WazuhVulnerability.connection_id == connection_id
-                    ).count()
-                    with _jobs_lock:
-                        _jobs[connection_id].update(total=source_total)
+                indexer_has_more, new_total = _indexer_has_new_records(db, conn, connection_id, cached_total)
+                if new_total is not None:
+                    source_total = new_total
             except Exception as exc:
                 db.rollback()
                 print(f"No se pudo verificar el Indexer de la conexión {connection_id}: {type(exc).__name__}")
@@ -186,7 +200,10 @@ def _copy_missing_records(connection_id: int):
         db.close()
 
 
-@router.post("/{connection_id}/refresh", status_code=202)
+@router.post("/{connection_id}/refresh", status_code=202, responses={
+    403: {"description": "Solo un administrador puede actualizar la caché"},
+    404: {"description": CONNECTION_NOT_FOUND},
+})
 def refresh_cache(
     connection_id: int,
     background_tasks: BackgroundTasks,
@@ -196,7 +213,7 @@ def refresh_cache(
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Solo un administrador puede actualizar la caché")
     if not db.query(WazuhConnection.id).filter_by(id=connection_id).first():
-        raise HTTPException(status_code=404, detail="Conexión no encontrada")
+        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
     source_total = db.query(WazuhVulnerability.id).filter(WazuhVulnerability.connection_id == connection_id).count()
     cached_total = db.query(TimelineCacheRecord.id).filter_by(connection_id=connection_id).count()
     with _jobs_lock:
@@ -235,7 +252,7 @@ def cache_status(
     }
 
 
-@router.get("/{connection_id}/records")
+@router.get("/{connection_id}/records", responses={404: {"description": CONNECTION_NOT_FOUND}})
 def get_cache_records(
     connection_id: int,
     skip: int = Query(0, ge=0),
@@ -247,7 +264,7 @@ def get_cache_records(
 ):
     connection = db.query(WazuhConnection).filter_by(id=connection_id).first()
     if not connection:
-        raise HTTPException(status_code=404, detail="Conexión no encontrada")
+        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
     source_query = _scoped_source_query(db, connection_id, current_user)
     if source_query is None:
         return {"items": [], "total": 0, "skip": skip, "limit": limit, "source": "database", "sync_at": _iso(connection.last_sync_at)}
@@ -272,14 +289,14 @@ def get_cache_records(
     return {"items": items, "total": total, "skip": skip, "limit": limit, "source": source, "sync_at": _iso(connection.last_sync_at)}
 
 
-@router.get("/{connection_id}/options")
+@router.get("/{connection_id}/options", responses={404: {"description": CONNECTION_NOT_FOUND}})
 def get_filter_options(
     connection_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not db.query(WazuhConnection.id).filter_by(id=connection_id).first():
-        raise HTTPException(status_code=404, detail="Conexión no encontrada")
+        raise HTTPException(status_code=404, detail=CONNECTION_NOT_FOUND)
     query = _scoped_source_query(db, connection_id, current_user)
     if query is None:
         return {"agents": [], "vulnerabilities": [], "groups": [], "severities": []}

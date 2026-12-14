@@ -139,7 +139,7 @@
           <!-- Grupos para nuevo usuario -->
           <div class="form-group">
             <div class="groups-header">
-              <label class="form-label">Grupos</label>
+              <span class="form-label">Grupos</span>
               <span class="groups-counter">{{ newUserGroups.length }} seleccionados</span>
             </div>
 
@@ -233,7 +233,7 @@
           <!-- Grupos para edición de usuario -->
           <div class="form-group">
             <div class="groups-header">
-              <label class="form-label">Grupos</label>
+              <span class="form-label">Grupos</span>
               <span class="groups-counter">{{ addedGroups.length }} seleccionados</span>
             </div>
 
@@ -349,7 +349,7 @@ const fetchUsers = async (silent = false) => {
     const res3 = await userService.getUsersGroups()
     usersGroups.value = res3.data
   } catch (err) {
-    usersError.value = 'No se pudieron cargar los administradores.'
+    usersError.value = err.response?.data?.detail || 'No se pudieron cargar los administradores.'
   } finally {
     loadingUsers.value = false
     isSilentLoading.value = false
@@ -597,7 +597,7 @@ defineExpose({
 .group-connection { color: var(--text-muted); font-size: 0.75rem; font-weight: 500; }
 .group-name-separator { font-size: 0.75rem; }
 .group-name-value { font-weight: 600; overflow-wrap: anywhere; }
-.group-chip-selected .group-agent-count { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.25); color: #15803d; }
+.group-chip-selected .group-agent-count { background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.25); color: #14532d; }
 .group-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .alert { padding: 1rem; border-radius: var(--radius-sm); margin-bottom: 1.5rem; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; font-weight: 500; }

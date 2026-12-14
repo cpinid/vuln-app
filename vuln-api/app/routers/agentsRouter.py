@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
@@ -17,8 +19,8 @@ router = APIRouter(prefix="/agents", tags=["Agents"])
 
 @router.get("", response_model=list[AgentResponse])
 def list_agents(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
 ):
     """Lista el inventario de agentes, incluidos los que no tienen vulnerabilidades.
 

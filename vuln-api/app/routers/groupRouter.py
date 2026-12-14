@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -11,7 +13,7 @@ from app.services.authService import get_current_user
 router = APIRouter(prefix="/groups", tags=["Groups"])
 
 @router.get("/", response_model=dict[int, GroupResponse])
-def list_users_groups(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_users_groups(current_user: Annotated[User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
     if current_user.role != "admin":
         raise RoleCantDo("Solo un administrador puede ver la lista de grupos")
 

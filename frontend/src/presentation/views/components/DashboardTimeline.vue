@@ -179,6 +179,12 @@ const formatEventDate = value => new Intl.DateTimeFormat('es-CL', {
   dateStyle: 'short', timeStyle: 'medium'
 }).format(new Date(value))
 
+const labelForState = (state) => {
+  if (state === 'detected') return 'PENDIENTE'
+  if (state === 'reopened') return 'ACTIVO'
+  return 'RESUELTO'
+}
+
 const createTimelineRow = (vuln, yearStart, yearEnd) => {
   const events = getTimelineEvents(vuln)
   if (!events.length || yearStart > yearEnd) return null
@@ -194,7 +200,11 @@ const createTimelineRow = (vuln, yearStart, yearEnd) => {
   let cursor = yearStart
   const spans = []
   const markers = []
-  const stateFor = action => action === 'DETECTED' ? 'detected' : action === 'REOPENED' ? 'reopened' : 'resolved'
+  const stateFor = (action) => {
+    if (action === 'DETECTED') return 'detected'
+    if (action === 'REOPENED') return 'reopened'
+    return 'resolved'
+  }
   const addStateSpan = (spanState, action, startMs, endMs) => {
     spans.push({
       state: spanState,
@@ -228,7 +238,7 @@ const createTimelineRow = (vuln, yearStart, yearEnd) => {
       ...event,
       left: ((event.ms - yearStart) / yearDuration) * 100,
       dateLabel: formatEventDate(event.at),
-      label: event.action === 'DETECTED' ? 'PENDIENTE' : event.action === 'REOPENED' ? 'ACTIVO' : 'RESUELTO',
+      label: labelForState(stateFor(event.action)),
       details: [{
         ...vuln,
         status: state === 'resolved' ? 'RESOLVED' : 'ACTIVE',
@@ -365,7 +375,7 @@ const openCell = ({ item, span, event } = {}) => {
     modalOpen.value = true
     return
   }
-  const stateLabel = span.state === 'detected' ? 'PENDIENTE' : span.state === 'reopened' ? 'ACTIVO' : 'RESUELTO'
+  const stateLabel = labelForState(span.state)
   selectedEvent.value = {
     cardLabel: `${item.cve} · ${stateLabel} · ${formatEventDate(span.startMs)} – ${formatEventDate(span.endMs)}`,
     details: span.details || []

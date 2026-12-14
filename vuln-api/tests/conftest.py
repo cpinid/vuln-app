@@ -22,7 +22,7 @@ engine = create_engine(
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def db_session():
     """Crea una sesión de base de datos limpia para cada test"""
     # Crear todas las tablas
@@ -40,7 +40,7 @@ def db_session():
         # Limpiar todas las tablas después de cada test
         Base.metadata.drop_all(bind=engine)
 
-@pytest.fixture(scope="function")
+@pytest.fixture
 def client(db_session):
     """Crea un cliente de prueba de FastAPI con la DB de prueba"""
     # Sobrescribir la dependencia get_db para usar nuestra DB de prueba

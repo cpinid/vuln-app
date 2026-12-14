@@ -96,8 +96,9 @@ def test_fetch_agents_uses_selected_server_credentials_and_all_pages(connection_
 ])
 def test_fetch_agents_rejects_invalid_or_partial_responses(connection_factory, server, bad_response):
     server[1].return_value = Mock(json=lambda: bad_response)
+    conn = connection_factory()
     with pytest.raises(InvalidError):
-        wazuhService.fetch_all_agents(connection_factory())
+        wazuhService.fetch_all_agents(conn)
 
 
 def test_agents_have_generated_ids_and_many_to_many_groups(db_session, connection_factory):
@@ -175,10 +176,9 @@ def test_unknown_group_does_not_link_another_connections_group(db_session, conne
     other = connection_factory("other")
     conn = connection_factory()
     wazuhService.process_wazuh_groups(db_session, other.id, [RawWazuhGroup({"name": "linux", "count": 1})])
+    agents = [RawWazuhAgent({"id": "001", "name": "one", "group": ["linux"]})]
     with pytest.raises(InvalidError):
-        wazuhService.process_wazuh_agents(db_session, conn.id, [
-            RawWazuhAgent({"id": "001", "name": "one", "group": ["linux"]}),
-        ])
+        wazuhService.process_wazuh_agents(db_session, conn.id, agents)
     assert db_session.query(WazuhAgent).count() == 0
 
 

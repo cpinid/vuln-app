@@ -1,8 +1,9 @@
 # app/routers/vulns.py
 import threading
 from datetime import datetime, timezone, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, selectinload
 from app.core.dbFunctions import DwellDays, TotalAgeDays
@@ -20,6 +21,16 @@ from app.services.cryptoService import decrypt
 from app.services.wazuhService import process_wazuh_vulnerabilities, fetch_all_vulns, sync_from_indexer, sync_agents_and_groups
 
 router = APIRouter(prefix="/vulns", tags=["Vulnerabilities"])
+
+
+class PaginationParams(BaseModel):
+    skip: int = Field(0, ge=0, description="Número de registros a omitir (Offset)")
+    limit: int = Field(50, ge=1, le=500, description="Límite de registros por página")
+
+
+class DateRangeParams(BaseModel):
+    first_seen_since: Optional[datetime] = None
+    first_seen_until: Optional[datetime] = None
 
 # --- Estado de la sincronización en segundo plano ---
 # Vive en memoria del proceso (uvicorn corre con un solo worker). Permite que el
@@ -155,7 +166,7 @@ def get_sync_status(current_user: User = Depends(get_current_user)):
     return sync_state
 
 
-@router.get("/evolution")
+@router.get("/evolution", responses={422: {"description": "since debe ser anterior a until"}})
 def get_evolution(
     since: datetime = Query(..., description="Inicio de la medición anterior"),
     until: datetime = Query(..., description="Fecha de la medición actual"),
@@ -280,31 +291,7 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-# =========================================================================================
-# ENDPOINT: Listar vulnerabilidades con filtros, paginación y control de acceso por grupos
-# =========================================================================================
-# Devuelve las vulnerabilidades detectadas con cálculo de días de permanencia (dwell time)
-# y antigüedad total (total age). Soporta paginación por offset/limit y devuelve la cantidad
-# total de resultados filtrados en el encabezado HTTP 'X-Total-Count'.
-@router.get("")
-# Acota entradas y paginación para evitar filtros inválidos o consultas sin límite.
-def list_vulns(
-    response: Response,
-    skip: int = Query(0, ge=0, description="Número de registros a omitir (Offset)"),
-    limit: int = Query(50, ge=1, le=500, description="Límite de registros por página"),
-    connection_id: Optional[int] = Query(None, gt=0),
-    severity: Optional[str] = Query(None, min_length=1, max_length=24),
-    status: Optional[str] = Query(None, pattern="^(ACTIVE|RESOLVED)$"),
-    cve_id: Optional[str] = Query(None, min_length=1, max_length=128),
-    agent_name: Optional[str] = Query(None, min_length=1, max_length=128),
-    package_name: Optional[str] = Query(None, min_length=1, max_length=128),
-    classification: Optional[str] = Query(None, pattern="^(new|persistent|resolved)$"),
-    first_seen_since: Optional[datetime] = Query(None),
-    first_seen_until: Optional[datetime] = Query(None),
-    include_history: bool = Query(False, description="Incluir el historial completo de la vulnerabilidad"),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
+def _validate_date_range(first_seen_since, first_seen_until, classification) -> None:
     if first_seen_since and first_seen_until and first_seen_since >= first_seen_until:
         raise HTTPException(status_code=422, detail="first_seen_since debe ser anterior a first_seen_until")
     if first_seen_since and first_seen_until and first_seen_until - first_seen_since > timedelta(days=3660):
@@ -314,6 +301,86 @@ def list_vulns(
             status_code=422,
             detail="classification=new o persistent requiere first_seen_since",
         )
+
+
+def _apply_classification(conditions: list, classification, first_seen_since) -> None:
+    if classification == "new":
+        conditions.append(WazuhVulnerability.first_seen >= first_seen_since)
+    elif classification == "persistent":
+        conditions.append(WazuhVulnerability.first_seen < first_seen_since)
+        conditions.append(WazuhVulnerability.status == "ACTIVE")
+    elif classification == "resolved":
+        conditions.append(WazuhVulnerability.status == "RESOLVED")
+
+
+def _build_agent_maps(db: Session, results):
+    """Devuelve grupos y estado por agente para la página consultada."""
+    agent_names_by_connection = {}
+    for vulnerability, _, _ in results:
+        if vulnerability.agent_name:
+            agent_names_by_connection.setdefault(vulnerability.connection_id, set()).add(
+                vulnerability.agent_name
+            )
+
+    agent_filters = [
+        and_(
+            WazuhAgent.connection_id == conn_id,
+            WazuhAgent.name.in_(agent_names),
+        )
+        for conn_id, agent_names in agent_names_by_connection.items()
+    ]
+    if not agent_filters:
+        return {}, {}
+
+    agents = (
+        db.query(WazuhAgent)
+        .options(selectinload(WazuhAgent.groups))
+        .filter(or_(*agent_filters))
+        .all()
+    )
+    groups_by_agent = {
+        (agent.connection_id, agent.name): sorted(
+            group.group_name for group in agent.groups if not group.deleted
+        )
+        for agent in agents
+    }
+    status_by_agent = {
+        (agent.connection_id, agent.name): agent.status or "unknown"
+        for agent in agents
+    }
+    return groups_by_agent, status_by_agent
+
+
+# =========================================================================================
+# ENDPOINT: Listar vulnerabilidades con filtros, paginación y control de acceso por grupos
+# =========================================================================================
+# Devuelve las vulnerabilidades detectadas con cálculo de días de permanencia (dwell time)
+# y antigüedad total (total age). Soporta paginación por offset/limit y devuelve la cantidad
+# total de resultados filtrados en el encabezado HTTP 'X-Total-Count'.
+@router.get("", responses={
+    422: {"description": "Filtros o rangos de fecha inválidos"},
+})
+# Acota entradas y paginación para evitar filtros inválidos o consultas sin límite.
+def list_vulns(
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    pagination: Annotated[PaginationParams, Depends()],
+    dates: Annotated[DateRangeParams, Depends()],
+    connection_id: Optional[int] = Query(None, gt=0),
+    severity: Optional[str] = Query(None, min_length=1, max_length=24),
+    status: Optional[str] = Query(None, pattern="^(ACTIVE|RESOLVED)$"),
+    cve_id: Optional[str] = Query(None, min_length=1, max_length=128),
+    agent_name: Optional[str] = Query(None, min_length=1, max_length=128),
+    package_name: Optional[str] = Query(None, min_length=1, max_length=128),
+    classification: Optional[str] = Query(None, pattern="^(new|persistent|resolved)$"),
+    include_history: bool = Query(False, description="Incluir el historial completo de la vulnerabilidad"),
+):
+    skip = pagination.skip
+    limit = pagination.limit
+    first_seen_since = dates.first_seen_since
+    first_seen_until = dates.first_seen_until
+    _validate_date_range(first_seen_since, first_seen_until, classification)
 
     print(f"Listando vulnerabilidades con filtros: connection_id={connection_id}, severity={severity}, status={status}, cve_id={cve_id}, agent_name={agent_name}, package_name={package_name}, first_seen_since={first_seen_since}, first_seen_until={first_seen_until}, include_history={include_history}")
     
@@ -344,13 +411,7 @@ def list_vulns(
     )
 
     # 2. Clasificación temporal respecto a la medición anterior (first_seen_since).
-    if classification == "new":
-        conditions.append(WazuhVulnerability.first_seen >= first_seen_since)
-    elif classification == "persistent":
-        conditions.append(WazuhVulnerability.first_seen < first_seen_since)
-        conditions.append(WazuhVulnerability.status == "ACTIVE")
-    elif classification == "resolved":
-        conditions.append(WazuhVulnerability.status == "RESOLVED")
+    _apply_classification(conditions, classification, first_seen_since)
 
     # 3. Aplicar todas las condiciones acumuladas en un único bloque WHERE
     if conditions:
@@ -386,42 +447,8 @@ def list_vulns(
     # 8. Aplicar ventana de paginación en base de datos (OFFSET y LIMIT)
     results = query.offset(skip).limit(limit).all()
 
-    # 9. Enriquecimiento de grupos de agente para el lote de resultados paginados:
-    # Agrupa los agentes únicos de la página actual y consulta sus grupos en una sola llamada,
-    # evitando múltiples consultas por fila.
-    agent_names_by_connection = {}
-    for vulnerability, _, _ in results:
-        if vulnerability.agent_name:
-            agent_names_by_connection.setdefault(vulnerability.connection_id, set()).add(
-                vulnerability.agent_name
-            )
-
-    agent_filters = [
-        and_(
-            WazuhAgent.connection_id == conn_id,
-            WazuhAgent.name.in_(agent_names),
-        )
-        for conn_id, agent_names in agent_names_by_connection.items()
-    ]
-    groups_by_agent = {}
-    status_by_agent = {}
-    if agent_filters:
-        agents = (
-            db.query(WazuhAgent)
-            .options(selectinload(WazuhAgent.groups))
-            .filter(or_(*agent_filters))
-            .all()
-        )
-        groups_by_agent = {
-            (agent.connection_id, agent.name): sorted(
-                group.group_name for group in agent.groups if not group.deleted
-            )
-            for agent in agents
-        }
-        status_by_agent = {
-            (agent.connection_id, agent.name): agent.status or "unknown"
-            for agent in agents
-        }
+    # 9. Enriquecimiento de grupos de agente para el lote de resultados paginados.
+    groups_by_agent, status_by_agent = _build_agent_maps(db, results)
 
     print(f"Vulnerabilidades encontradas: {len(results)} de un total de {total_count}")
     return [
