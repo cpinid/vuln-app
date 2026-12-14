@@ -181,6 +181,7 @@ jobs:
     needs: [docker]
     steps:
       - name: Trigger Jenkins
+        if: github.ref_name == 'main'
         uses: fjogeleit/http-request-action@v1
         with:
           url: ${{ secrets.JENKINS_TRIGGER_URL }}
