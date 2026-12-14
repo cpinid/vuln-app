@@ -144,6 +144,7 @@ describe('Dashboard.vue', () => {
         vulnService.getVulns.mockResolvedValueOnce({ data: mockVulns })
         const wrapper = mount(Dashboard)
         await flushPromises()
+        await wrapper.get('#vulnerabilities-tab').trigger('click')
 
         expect(wrapper.vm.showFilters).toBe(false)
 
@@ -152,6 +153,23 @@ describe('Dashboard.vue', () => {
         await filterBtn.trigger('click')
 
         expect(wrapper.vm.showFilters).toBe(true)
+    })
+
+    it('shows the vulnerability filters only in the vulnerability list view', async () => {
+        vulnService.getVulns.mockResolvedValueOnce({ data: mockVulns })
+        const wrapper = mount(Dashboard)
+        await flushPromises()
+
+        expect(wrapper.find('.filter-toggle-bar').exists()).toBe(false)
+        await wrapper.get('#agents-tab').trigger('click')
+        expect(wrapper.find('.filter-toggle-bar').exists()).toBe(false)
+
+        await wrapper.get('#vulnerabilities-tab').trigger('click')
+        expect(wrapper.find('.filter-toggle-bar').exists()).toBe(true)
+        expect(wrapper.find('#dash-filter-cve').exists()).toBe(true)
+
+        await wrapper.get('#timeline-tab').trigger('click')
+        expect(wrapper.find('.filter-toggle-bar').exists()).toBe(false)
     })
 
     it('filters vulnerabilities by selected agent', async () => {
@@ -1085,6 +1103,7 @@ describe('Dashboard.vue', () => {
 
             const wrapper = mount(Dashboard, { attachTo: document.body })
             await flushPromises()
+            await wrapper.get('#vulnerabilities-tab').trigger('click')
 
             // fetchConnections error branch
             expect(wrapper.vm.connections).toEqual([])

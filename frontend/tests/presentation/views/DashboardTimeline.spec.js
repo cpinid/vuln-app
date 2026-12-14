@@ -182,6 +182,13 @@ describe('DashboardTimeline.vue', () => {
     gantt.vm.$emit('select-cell', { item: { cve: 'CVE-2026-0001' }, event: { label: 'RESUELTO', dateLabel: '05-02-2026', details: [] } })
     await nextTick()
     expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toContain('05-02-2026')
+
+    gantt.vm.$emit('select-cell', {
+      item: { cve: 'CVE-2026-0001' },
+      span: { state: 'resolved', startMs: new Date(new Date().getFullYear(), 1, 5, 12).getTime(), endMs: new Date(new Date().getFullYear(), 2, 5, 12).getTime(), details: [] }
+    })
+    await nextTick()
+    expect(wrapper.findComponent(ModalStub).props('eventData').cardLabel).toContain('RESUELTO')
   })
 
   it('renderiza las filas del Gantt por bloques de 500 registros', async () => {

@@ -58,14 +58,17 @@
               </div>
             </div>
             <div class="track-area">
-              <div
+              <button
+                type="button"
                 v-for="(span, sIdx) in row.stateSpans || []"
                 :key="sIdx"
                 class="state-segment"
                 :class="span.state"
                 :style="{ left: `${span.left}%`, width: `${span.width}%` }"
-                :title="span.state === 'detected' ? 'Pendiente (DETECTED)' : span.state === 'reopened' ? 'Activo (REOPENED)' : 'Resuelto (RESOLVED)'"
-              />
+                :title="`${span.state === 'detected' ? 'Pendiente (DETECTED)' : span.state === 'reopened' ? 'Activo (REOPENED)' : 'Resuelto (RESOLVED)'} · clic para ver detalles`"
+                :aria-label="`Tramo ${span.state === 'detected' ? 'pendiente' : span.state === 'reopened' ? 'activo' : 'resuelto'}. Abrir detalles de fechas`"
+                @click="emit('select-cell', { item: row, span })"
+              ></button>
               <button
                 v-for="(event, eventIndex) in row.eventMarkers || []"
                 :key="`event-${eventIndex}`"
@@ -280,7 +283,15 @@ const stageStyle = computed(() => ({
   position: absolute;
   top: 2px;
   bottom: 2px;
+  padding: 0;
+  border: 0;
   border-radius: 3px;
+  cursor: pointer;
+}
+
+.state-segment:focus-visible {
+  outline: 2px solid var(--text-main);
+  outline-offset: 2px;
 }
 
 .state-segment.detected { background-color: #ef4444; }

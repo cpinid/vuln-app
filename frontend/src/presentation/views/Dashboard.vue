@@ -21,7 +21,8 @@
       {{ error }}
     </div>
 
-    <!-- Filtros de Servidor -->
+    <template v-if="activeView === 'list'">
+    <!-- Filtros de Servidor del listado -->
     <div class="filter-toggle-bar">
       <button class="btn-filter-toggle" @click="showFilters = !showFilters">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -87,6 +88,7 @@
         </div>
       </div>
     </div>
+    </template>
 
     <div class="dashboard-tabs" role="tablist" aria-label="Vistas del dashboard">
       <button

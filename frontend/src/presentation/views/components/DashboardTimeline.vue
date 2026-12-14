@@ -12,12 +12,10 @@
       :agent-options="agentOptions"
       :group-options="groupOptions"
       :severity-options="severityOptions"
-      :vuln-options="vulnOptions"
       :selected-connection="selectedConnection"
       :selected-agents="selectedAgents"
       :selected-groups="selectedGroups"
       :selected-severities="selectedSeverities"
-      :selected-vulns="selectedVulns"
       :date-from="dateFrom"
       :date-to="dateTo"
       :loading="loading || refreshingCache"
@@ -25,7 +23,6 @@
       @update:selected-agents="selectedAgents = $event"
       @update:selected-groups="onGroupsChange"
       @update:selected-severities="onSeveritiesChange"
-      @update:selected-vulns="selectedVulns = $event"
       @update:date-from="dateFrom = $event"
       @update:date-to="dateTo = $event"
       @connection-change="onConnectionChange"
@@ -104,11 +101,9 @@ const selectedConnection = ref('')
 const selectedAgents = ref([])
 const selectedGroups = ref([])
 const selectedSeverities = ref([])
-const selectedVulns = ref([])
 const agentOptions = ref([])
 const groupOptions = ref([])
 const severityOptions = ref([])
-const vulnOptions = ref([])
 const optionsLoadedFor = ref('')
 const today = new Date()
 const todayInput = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
@@ -141,7 +136,6 @@ const {
   selectedGroups,
   selectedSeverities,
   selectedAgents,
-  selectedVulns,
   dateFrom,
   dateTo,
   getConnectionName: () => props.connections.find(
@@ -196,25 +190,39 @@ const createTimelineRow = (vuln, yearStart, yearEnd) => {
   if (rangeEndMs < yearStart) return null
   const yearDuration = yearEnd - yearStart
   let state = null
+  let stateAction = null
   let cursor = yearStart
   const spans = []
   const markers = []
   const stateFor = action => action === 'DETECTED' ? 'detected' : action === 'REOPENED' ? 'reopened' : 'resolved'
+  const addStateSpan = (spanState, action, startMs, endMs) => {
+    spans.push({
+      state: spanState,
+      left: ((startMs - yearStart) / yearDuration) * 100,
+      width: ((endMs - startMs) / yearDuration) * 100,
+      startMs,
+      endMs,
+      details: [{
+        ...vuln,
+        status: spanState === 'resolved' ? 'RESOLVED' : 'ACTIVE',
+        timeline_event_at: new Date(startMs).toISOString(),
+        timeline_event_label: action || spanState.toUpperCase()
+      }]
+    })
+  }
 
   events.forEach(event => {
     if (event.ms < yearStart) {
       state = stateFor(event.action)
+      stateAction = event.action
       return
     }
     if (event.ms > rangeEndMs) return
     if (state && event.ms > cursor) {
-      spans.push({
-        state,
-        left: ((cursor - yearStart) / yearDuration) * 100,
-        width: ((event.ms - cursor) / yearDuration) * 100
-      })
+      addStateSpan(state, stateAction, cursor, event.ms)
     }
     state = stateFor(event.action)
+    stateAction = event.action
     cursor = event.ms
     markers.push({
       ...event,
@@ -230,11 +238,7 @@ const createTimelineRow = (vuln, yearStart, yearEnd) => {
     })
   })
   if (state && cursor < rangeEndMs) {
-    spans.push({
-      state,
-      left: ((cursor - yearStart) / yearDuration) * 100,
-      width: ((rangeEndMs - cursor) / yearDuration) * 100
-    })
+    addStateSpan(state, stateAction, cursor, rangeEndMs)
   }
   if (!spans.length && !markers.length) return null
 
@@ -287,11 +291,9 @@ const onConnectionChange = async () => {
   selectedAgents.value = []
   selectedGroups.value = []
   selectedSeverities.value = []
-  selectedVulns.value = []
   agentOptions.value = []
   groupOptions.value = []
   severityOptions.value = []
-  vulnOptions.value = []
   optionsLoadedFor.value = ''
   errorMessage.value = ''
   warningMessage.value = ''
@@ -300,7 +302,6 @@ const onConnectionChange = async () => {
     try {
       const options = await timelineService.getOptions(selectedConnection.value)
       agentOptions.value = options.data.agents || []
-      vulnOptions.value = options.data.vulnerabilities || []
       groupOptions.value = options.data.groups || []
       severityOptions.value = options.data.severities || []
       optionsLoadedFor.value = String(selectedConnection.value)
@@ -337,7 +338,6 @@ const buildTimeline = async () => {
     if (optionsLoadedFor.value !== String(selectedConnection.value)) {
       const options = await timelineService.getOptions(selectedConnection.value)
       agentOptions.value = options.data.agents || []
-      vulnOptions.value = options.data.vulnerabilities || []
       groupOptions.value = options.data.groups || []
       severityOptions.value = options.data.severities || []
       optionsLoadedFor.value = String(selectedConnection.value)
@@ -365,8 +365,9 @@ const openCell = ({ item, span, event } = {}) => {
     modalOpen.value = true
     return
   }
+  const stateLabel = span.state === 'detected' ? 'PENDIENTE' : span.state === 'reopened' ? 'ACTIVO' : 'RESUELTO'
   selectedEvent.value = {
-    cardLabel: `${item.cve} · ${new Date(displayYear.value, span.startMonth).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' })}`,
+    cardLabel: `${item.cve} · ${stateLabel} · ${formatEventDate(span.startMs)} – ${formatEventDate(span.endMs)}`,
     details: span.details || []
   }
   modalOpen.value = true

@@ -440,9 +440,10 @@ export default function useTimelineData({
       selectedAgents.value.length === 0 ||
       selectedAgents.value.includes(vuln.agent_name)
 
+    const selectedVulnIds = selectedVulns?.value || []
     const byVuln =
-      selectedVulns.value.length === 0 ||
-      selectedVulns.value.includes(vuln.cve_id)
+      selectedVulnIds.length === 0 ||
+      selectedVulnIds.includes(vuln.cve_id)
 
     return byAgent && byVuln
   })

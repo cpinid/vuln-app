@@ -13,12 +13,10 @@ describe('TimelineFilters.vue', () => {
     agentOptions: ['Agent 1', 'Agent 2', 'Agent 3'],
     groupOptions: [{ id: 11, name: 'Infraestructura' }, { id: 12, name: 'Desarrollo' }],
     severityOptions: ['Critical', 'High', 'Low'],
-    vulnOptions: ['CVE-2023-001', 'CVE-2023-002'],
     selectedConnection: '',
     selectedAgents: [],
     selectedGroups: [],
     selectedSeverities: [],
-    selectedVulns: [],
     dateFrom: '2026-01-01',
     dateTo: '2026-03-08',
     loading: false
@@ -119,7 +117,7 @@ describe('TimelineFilters.vue', () => {
     expect(wrapper.findAll('.chip')).toHaveLength(0)
   })
 
-  it('emits vuln selection changes', async () => {
+  it('opens timeline group and severity selectors', async () => {
     const wrapper = mount(TimelineFilters, {
       props: {
         ...defaultProps,
@@ -127,13 +125,12 @@ describe('TimelineFilters.vue', () => {
       }
     })
 
-    // Open vuln dropdown
-    const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[3].trigger('click')
+    await wrapper.find('#tf-groups-toggle').trigger('click')
     await wrapper.vm.$nextTick()
 
-    // Check dropdown opened
     expect(wrapper.findAll('.dd-panel').length).toBeGreaterThan(0)
+    await wrapper.find('#tf-severities-toggle').trigger('click')
+    expect(wrapper.findAll('.dd-panel')).toHaveLength(1)
   })
 
   it('emits build event when button is clicked', async () => {
@@ -216,39 +213,15 @@ describe('TimelineFilters.vue', () => {
     expect(wrapper.emitted('update:selectedAgents')[0][0]).toHaveLength(0)
   })
 
-  it('selects all vulnerabilities when "Todas" is clicked', async () => {
+  it('does not display a CVE filter in the timeline filters', () => {
     const wrapper = mount(TimelineFilters, {
       props: {
         ...defaultProps,
         selectedConnection: '1'
       }
     })
-
-    const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[3].trigger('click') // Vulns dropdown
-
-    const todosButton = wrapper.findAll('.dd-panel .dd-actions span')[0]
-    await todosButton.trigger('click')
-
-    expect(wrapper.emitted('update:selectedVulns')).toBeTruthy()
-    expect(wrapper.emitted('update:selectedVulns')[0][0]).toHaveLength(defaultProps.vulnOptions.length)
-  })
-
-  it('filters vulnerabilities by search query', async () => {
-    const wrapper = mount(TimelineFilters, {
-      props: {
-        ...defaultProps,
-        selectedConnection: '1'
-      }
-    })
-
-    const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[3].trigger('click')
-
-    const searchInput = wrapper.find('.dd-search')
-    await searchInput.setValue('CVE-2023-002')
-
-    expect(wrapper.vm.filteredVulns).toEqual(['CVE-2023-002'])
+    expect(wrapper.find('#tf-vulns-toggle').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Vulnerabilidad')
   })
 
   it('emits the changed start and end dates', async () => {

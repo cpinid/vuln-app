@@ -37,8 +37,8 @@ describe('TimelineCanvas.vue', () => {
   it('ubica los cambios de estado y muestra la fecha exacta al enfocar el marcador', async () => {
     const item = {
       cve: 'CVE-2026-0001', severity: 'HIGH', os: 'Linux', stateSpans: [
-        { state: 'active', left: 10, width: 30 },
-        { state: 'resolved', left: 40, width: 20 }
+        { state: 'detected', left: 10, width: 30, startMs: 1, endMs: 2, details: [] },
+        { state: 'resolved', left: 40, width: 20, startMs: 2, endMs: 3, details: [] }
       ], eventMarkers: [
         { action: 'DETECTED', left: 10, label: 'PENDIENTE', dateLabel: '01-01-2026, 12:00:00', details: [] },
         { action: 'REOPENED', left: 30, label: 'ACTIVO', dateLabel: '03-02-2026, 12:00:00', details: [] },
@@ -46,7 +46,7 @@ describe('TimelineCanvas.vue', () => {
       ]
     }
     const wrapper = mount(TimelineCanvas, { props: { items: [item], yearLabel: '2026' } })
-    expect(wrapper.find('.state-segment.active').exists()).toBe(true)
+    expect(wrapper.find('.state-segment.detected').exists()).toBe(true)
     expect(wrapper.find('.state-segment.resolved').exists()).toBe(true)
     expect(wrapper.find('.event-tooltip').text()).toContain('01-01-2026, 12:00:00')
     expect(wrapper.find('.event-marker.detected').exists()).toBe(true)
@@ -54,6 +54,8 @@ describe('TimelineCanvas.vue', () => {
     expect(wrapper.find('.event-marker.resolved').exists()).toBe(true)
     await wrapper.find('.event-marker.resolved').trigger('click')
     expect(wrapper.emitted('select-cell')[0][0].event.action).toBe('RESOLVED')
+    await wrapper.find('.state-segment.detected').trigger('click')
+    expect(wrapper.emitted('select-cell')[1][0].span.startMs).toBe(1)
   })
 
   it('computes stageStyle correctly', () => {

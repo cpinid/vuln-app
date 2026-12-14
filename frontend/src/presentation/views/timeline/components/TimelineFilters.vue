@@ -75,28 +75,6 @@
         </div>
       </div>
 
-      <!-- Vulnerabilidades -->
-      <div class="f-group popover-wrap" ref="vulnsWrapRef">
-        <label for="tf-vulns-toggle">Vulnerabilidad</label>
-        <button id="tf-vulns-toggle" type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('vulns')">
-          <span>{{ selectedVulnsModel.length ? selectedVulnsModel.length + ' sel.' : 'Todas' }}</span>
-          <span>▼</span>
-        </button>
-        <div v-if="dropdowns.vulns" class="dd-panel fade-in" @click.stop>
-          <input type="text" v-model="search.vuln" placeholder="Buscar CVE..." class="dd-search" aria-label="Buscar CVE">
-          <div class="dd-actions">
-            <span @click="selectAllVulns">Todas</span>
-            <span @click="clearVulns">Limpiar</span>
-            <span class="btn-close-tag" @click="dropdowns.vulns = false">Listo ✓</span>
-          </div>
-          <div class="dd-list custom-scroll">
-            <label v-for="vuln in filteredVulns" :key="vuln" class="dd-item">
-              <input type="checkbox" :value="vuln" v-model="selectedVulnsModel"> {{ vuln }}
-            </label>
-          </div>
-        </div>
-      </div>
-
       <div class="f-group date-range-group">
         <span class="f-label">Rango de fechas</span>
         <div class="date-range-inputs">
@@ -124,12 +102,10 @@ const props = defineProps({
   agentOptions: { type: Array, required: true },
   groupOptions: { type: Array, default: () => [] },
   severityOptions: { type: Array, default: () => [] },
-  vulnOptions: { type: Array, required: true },
   selectedConnection: { type: [String, Number], default: '' },
   selectedAgents: { type: Array, required: true },
   selectedGroups: { type: Array, default: () => [] },
   selectedSeverities: { type: Array, default: () => [] },
-  selectedVulns: { type: Array, required: true },
   dateFrom: { type: String, required: true },
   dateTo: { type: String, required: true },
   loading: { type: Boolean, default: false }
@@ -140,7 +116,6 @@ const emit = defineEmits([
   'update:selectedAgents',
   'update:selectedGroups',
   'update:selectedSeverities',
-  'update:selectedVulns',
   'update:dateFrom',
   'update:dateTo',
   'connection-change',
@@ -148,7 +123,6 @@ const emit = defineEmits([
 ])
 
 const agentsWrapRef = ref(null)
-const vulnsWrapRef = ref(null)
 const groupsWrapRef = ref(null)
 const severitiesWrapRef = ref(null)
 
@@ -160,11 +134,6 @@ const connectionModel = computed({
 const selectedAgentsModel = computed({
   get: () => props.selectedAgents,
   set: value => emit('update:selectedAgents', value)
-})
-
-const selectedVulnsModel = computed({
-  get: () => props.selectedVulns,
-  set: value => emit('update:selectedVulns', value)
 })
 
 const selectedGroupsModel = computed({
@@ -187,8 +156,8 @@ const dateToModel = computed({
   set: value => emit('update:dateTo', value)
 })
 
-const search = reactive({ agent: '', vuln: '', group: '', severity: '' })
-const dropdowns = reactive({ agents: false, vulns: false, groups: false, severities: false })
+const search = reactive({ agent: '', group: '', severity: '' })
+const dropdowns = reactive({ agents: false, groups: false, severities: false })
 
 const toggleDropdown = (key) => {
   for (const dropdown of Object.keys(dropdowns)) {
@@ -205,16 +174,6 @@ const selectAllAgents = () => {
 const clearAgents = () => {
   selectedAgentsModel.value = []
   dropdowns.agents = false
-}
-
-const selectAllVulns = () => {
-  selectedVulnsModel.value = [...props.vulnOptions]
-  dropdowns.vulns = false
-}
-
-const clearVulns = () => {
-  selectedVulnsModel.value = []
-  dropdowns.vulns = false
 }
 
 const selectAllGroups = () => {
@@ -241,10 +200,6 @@ const filteredAgents = computed(() =>
   props.agentOptions.filter(agent => agent.toLowerCase().includes(search.agent.toLowerCase()))
 )
 
-const filteredVulns = computed(() =>
-  props.vulnOptions.filter(vuln => vuln.toLowerCase().includes(search.vuln.toLowerCase()))
-)
-
 const filteredGroups = computed(() =>
   props.groupOptions.filter(group => group.name.toLowerCase().includes(search.group.toLowerCase()))
 )
@@ -257,9 +212,6 @@ const filteredSeverities = computed(() =>
 const handleClickOutside = (event) => {
   if (agentsWrapRef.value && !agentsWrapRef.value.contains(event.target)) {
     dropdowns.agents = false
-  }
-  if (vulnsWrapRef.value && !vulnsWrapRef.value.contains(event.target)) {
-    dropdowns.vulns = false
   }
   if (groupsWrapRef.value && !groupsWrapRef.value.contains(event.target)) {
     dropdowns.groups = false
@@ -287,7 +239,7 @@ onBeforeUnmount(() => {
 
 .filter-row { 
   display: grid; 
-  grid-template-columns: 1.2fr 1fr 1fr 1fr 1fr 1.6fr auto;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr 1.6fr auto;
   align-items: stretch; 
 }
 
