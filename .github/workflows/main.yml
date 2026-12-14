@@ -24,13 +24,13 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: sarif
-          output: reports/trivy/fs.sarif
+          output: fs.sarif
 
       - name: Upload Trivy reports
         uses: actions/upload-artifact@v4
         with:
           name: trivy-reports
-          path: reports/trivy/
+          path: fs.sarif
 
   secret-scan:
     name: Secret scanning (Gitleaks)
