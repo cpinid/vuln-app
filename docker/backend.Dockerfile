@@ -2,7 +2,7 @@
 # Etapa 1: construcción. Instala las dependencias en un prefijo
 # aislado para copiarlas luego a la imagen final.
 # =========================================================
-FROM python:3.12.16-slim-bookworm AS builder
+FROM python:3.15.3-slim-bookworm AS builder
 
 WORKDIR /build
 
@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir --only-binary :all: --require-hashes \
 # Etapa 2: ejecución. Solo runtime, sin herramientas de build
 # y con un usuario sin privilegios.
 # =========================================================
-FROM python:3.12.16-slim-bookworm AS runtime
+FROM python:3.15.3-slim-bookworm AS runtime
 
 # curl se usa únicamente para el healthcheck del compose.
 RUN apt-get update \
