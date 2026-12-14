@@ -35,6 +35,7 @@ def _handle_existing_vuln(
     existing: WazuhVulnerability,
     vuln: dict,
     new_score: float | None = None,
+    transition_at: datetime | None = None,
 ) -> None:
     # 1. Si estaba marcada como resuelta y volvió a aparecer en el escaneo, se reabre
     if existing.status == "RESOLVED":
@@ -44,6 +45,7 @@ def _handle_existing_vuln(
                 vulnerability_id=existing.id,
                 action="REOPENED",
                 details="La vulnerabilidad fue detectada nuevamente por Wazuh",
+                timestamp=transition_at or datetime.now(timezone.utc),
             )
         )
 
@@ -72,7 +74,7 @@ def _handle_existing_vuln(
         existing.score_base = new_score
 
 
-def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: set):
+def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: set, transition_at: datetime):
     # BULK UPDATE de resolución masiva ultrarrápida
     missing_ids = set(active_vuln_dict.keys()) - seen_vuln_ids
     if not missing_ids:
@@ -93,6 +95,7 @@ def _resolve_missing_vulns(db: Session, active_vuln_dict: dict, seen_vuln_ids: s
             vulnerability_id=vid,
             action="RESOLVED",
             details="Ya no es reportada por el agente (Probablemente parcheada)",
+            timestamp=transition_at,
         ) for vid in missing_list
     ]
     db.add_all(history_batch)
@@ -107,7 +110,12 @@ def _flush_new_vulns(
     db.add_all(new_vulns_batch)
     db.flush()
     history_batch = [
-        VulnerabilityHistory(vulnerability_id=nv.id, action="DETECTED", details="Vulnerabilidad identificada por primera vez")
+        VulnerabilityHistory(
+            vulnerability_id=nv.id,
+            action="DETECTED",
+            details="Vulnerabilidad identificada por primera vez",
+            timestamp=nv.first_seen,
+        )
         for nv in new_vulns_batch]
     db.add_all(history_batch)
     for nv in new_vulns_batch:
@@ -162,6 +170,18 @@ def _extract_os_info(v: dict, data: dict) -> tuple[str | None, str | None, str |
     return os_full, os_platform, os_version
 
 
+def _parse_timestamp(value, fallback: datetime) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
+        except ValueError:
+            pass
+    return fallback
+
+
 # Instancia un nuevo objeto WazuhVulnerability con todos sus campos mapeados y listos para persistir
 def _create_new_vuln_instance(
     conn_id: int,
@@ -177,12 +197,13 @@ def _create_new_vuln_instance(
 ) -> WazuhVulnerability:
     """Crea una nueva entidad WazuhVulnerability con estado ACTIVE y sus metadatos correspondientes."""
     os_full, os_platform, os_version = _extract_os_info(v, data)
-    detected_at = (
+    detected_at_value = (
         vuln.get("detected_at")
         or v.get("timestamp")
         or v.get("@timestamp")
         or now
     )
+    detected_at = _parse_timestamp(detected_at_value, now)
     return WazuhVulnerability(
         connection_id=conn_id,
         status="ACTIVE",
@@ -242,7 +263,7 @@ def _process_vuln_item(
 
     if existing:
         seen_vuln_ids.add(existing.id)
-        _handle_existing_vuln(db, existing, vuln, score_base)
+        _handle_existing_vuln(db, existing, vuln, score_base, now)
     else:
         new_vuln = _create_new_vuln_instance(
             conn_id, v, data, vuln, agent, pkg, cve_id, score_base, score_version, now
@@ -303,7 +324,14 @@ def process_wazuh_vulnerabilities(db: Session, conn_id: int, vuln_batches) -> in
     # BULK UPDATE DE LAST_SEEN
     _update_last_seen(db, seen_vuln_ids, now, batch_size)
 
-    _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids)
+    _resolve_missing_vulns(db, active_vuln_dict, seen_vuln_ids, now)
+    db.query(WazuhConnection).filter(WazuhConnection.id == conn_id).update(
+        {"last_sync_at": now}, synchronize_session=False
+    )
+    # El payload almacenado puede tener historial/estado anterior aunque el total
+    # de filas no cambie. Obliga a regenerarlo desde la próxima vista admin.
+    from app.models.timelineCacheRecord import TimelineCacheRecord
+    db.query(TimelineCacheRecord).filter_by(connection_id=conn_id).delete(synchronize_session=False)
     print(f"Sincronización de vulnerabilidades completada para conexión {conn_id}. Total procesadas: {count}")
     return count
 

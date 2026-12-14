@@ -118,6 +118,7 @@ const createVulnerability = (overrides = {}) => {
     status: 'ACTIVE',
     first_seen: date(0, 10),
     last_seen: date(9, 10),
+    connection_sync_at: date(10, 20),
     historySorted: [
       { timestamp: date(1, 5), action: 'RESOLVED' },
       { timestamp: date(3, 5), action: 'REOPENED' }
@@ -163,11 +164,15 @@ describe('DashboardTimeline.vue', () => {
     const gantt = wrapper.findComponent(GanttStub)
 
     expect(gantt.exists()).toBe(true)
-    expect(gantt.props('items').map(item => item.cve)).toEqual(['CVE-2026-0001', 'CVE-2026-0002'])
-    expect(gantt.props('items')[0].stateSpans.map(span => span.state)).toEqual(['active', 'resolved', 'active'])
-    expect(gantt.props('items')[0].eventMarkers.map(event => event.action)).toEqual(['DETECTED', 'RESOLVED', 'REOPENED'])
-    expect(gantt.props('items')[0].eventMarkers[1].dateLabel).toContain('05-02')
-    expect(gantt.props('items')[1].eventMarkers.at(-1).estimated).toBe(true)
+    expect(gantt.props('items').map(item => item.cve)).toEqual(['CVE-2025-0003', 'CVE-2026-0001', 'CVE-2026-0002'])
+    expect(gantt.props('items')[1].stateSpans.map(span => span.state)).toEqual(['detected', 'resolved', 'reopened'])
+    expect(gantt.props('items')[1].eventMarkers.map(event => event.action)).toEqual(['DETECTED', 'RESOLVED', 'REOPENED'])
+    expect(gantt.props('items')[1].eventMarkers[1].dateLabel).toContain('05-02')
+    const finalSpan = gantt.props('items')[1].stateSpans.at(-1)
+    const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime()
+    const syncAt = new Date(createVulnerability().connection_sync_at).getTime()
+    expect(finalSpan.left + finalSpan.width).toBeCloseTo((syncAt - yearStart) / (Date.now() - yearStart) * 100, 2)
+    expect(gantt.props('items')[2].eventMarkers.at(-1).estimated).toBe(true)
 
     gantt.vm.$emit('open-slot', { cardLabel: 'Actividad de hoy', details: [{ cve_id: 'CVE-1' }] })
     await nextTick()

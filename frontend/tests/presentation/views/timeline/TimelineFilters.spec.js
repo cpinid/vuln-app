@@ -12,10 +12,12 @@ describe('TimelineFilters.vue', () => {
     connections: mockConnections,
     agentOptions: ['Agent 1', 'Agent 2', 'Agent 3'],
     groupOptions: [{ id: 11, name: 'Infraestructura' }, { id: 12, name: 'Desarrollo' }],
+    severityOptions: ['Critical', 'High', 'Low'],
     vulnOptions: ['CVE-2023-001', 'CVE-2023-002'],
     selectedConnection: '',
     selectedAgents: [],
     selectedGroups: [],
+    selectedSeverities: [],
     selectedVulns: [],
     dateFrom: '2026-01-01',
     dateTo: '2026-03-08',
@@ -94,6 +96,13 @@ describe('TimelineFilters.vue', () => {
     expect(wrapper.emitted('update:selectedGroups')).toEqual([[[11]]])
   })
 
+  it('permite seleccionar severidades para filtrar la consulta', async () => {
+    const wrapper = mount(TimelineFilters, { props: { ...defaultProps, selectedConnection: '1' } })
+    await wrapper.find('#tf-severities-toggle').trigger('click')
+    await wrapper.findAll('.dd-panel input[type="checkbox"]')[0].setValue(true)
+    expect(wrapper.emitted('update:selectedSeverities')).toEqual([[['Critical']]])
+  })
+
   it('renders from and to date filters', async () => {
     const wrapper = mount(TimelineFilters, {
       props: {
@@ -120,7 +129,7 @@ describe('TimelineFilters.vue', () => {
 
     // Open vuln dropdown
     const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[1].trigger('click')
+    await ddButtons[3].trigger('click')
     await wrapper.vm.$nextTick()
 
     // Check dropdown opened
@@ -216,7 +225,7 @@ describe('TimelineFilters.vue', () => {
     })
 
     const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[2].trigger('click') // Vulns dropdown
+    await ddButtons[3].trigger('click') // Vulns dropdown
 
     const todosButton = wrapper.findAll('.dd-panel .dd-actions span')[0]
     await todosButton.trigger('click')
@@ -234,7 +243,7 @@ describe('TimelineFilters.vue', () => {
     })
 
     const ddButtons = wrapper.findAll('.dd-btn')
-    await ddButtons[2].trigger('click')
+    await ddButtons[3].trigger('click')
 
     const searchInput = wrapper.find('.dd-search')
     await searchInput.setValue('CVE-2023-002')

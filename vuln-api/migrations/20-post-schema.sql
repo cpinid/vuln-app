@@ -12,6 +12,9 @@ ALTER TABLE agents DROP COLUMN IF EXISTS agent_id;
 -- create_all no modifica tablas existentes, por eso se agrega aquí de forma idempotente.
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'unknown';
 
+-- Último escaneo exitoso del Indexer, para cerrar los intervalos de la línea de tiempo.
+ALTER TABLE wazuh_connections ADD COLUMN IF NOT EXISTS last_sync_at TIMESTAMPTZ;
+
 -- La hypertable se particiona por detected_at. Antes de convertirla hay que
 -- quitar la FK que apunta a ella y las claves únicas que no incluyen esa fecha.
 ALTER TABLE vulnerability_history

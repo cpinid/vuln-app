@@ -53,6 +53,28 @@
         </div>
       </div>
 
+      <div class="f-group popover-wrap" ref="severitiesWrapRef">
+        <label for="tf-severities-toggle">Severidad</label>
+        <button id="tf-severities-toggle" type="button" class="filter-input dd-btn" @click.stop="toggleDropdown('severities')">
+          <span>{{ selectedSeveritiesModel.length ? selectedSeveritiesModel.length + ' sel.' : 'Todas' }}</span>
+          <span>▼</span>
+        </button>
+        <div v-if="dropdowns.severities" class="dd-panel fade-in" @click.stop>
+          <input type="text" v-model="search.severity" placeholder="Buscar severidad..." class="dd-search" aria-label="Buscar severidad">
+          <div class="dd-actions">
+            <span @click="selectAllSeverities">Todas</span>
+            <span @click="clearSeverities">Limpiar</span>
+            <span class="btn-close-tag" @click="dropdowns.severities = false">Listo ✓</span>
+          </div>
+          <div class="dd-list custom-scroll">
+            <label v-for="severity in filteredSeverities" :key="severity" class="dd-item">
+              <input type="checkbox" :value="severity" v-model="selectedSeveritiesModel"> {{ severity }}
+            </label>
+            <span v-if="!filteredSeverities.length" class="dd-item">No hay severidades disponibles</span>
+          </div>
+        </div>
+      </div>
+
       <!-- Vulnerabilidades -->
       <div class="f-group popover-wrap" ref="vulnsWrapRef">
         <label for="tf-vulns-toggle">Vulnerabilidad</label>
@@ -101,10 +123,12 @@ const props = defineProps({
   connections: { type: Array, required: true },
   agentOptions: { type: Array, required: true },
   groupOptions: { type: Array, default: () => [] },
+  severityOptions: { type: Array, default: () => [] },
   vulnOptions: { type: Array, required: true },
   selectedConnection: { type: [String, Number], default: '' },
   selectedAgents: { type: Array, required: true },
   selectedGroups: { type: Array, default: () => [] },
+  selectedSeverities: { type: Array, default: () => [] },
   selectedVulns: { type: Array, required: true },
   dateFrom: { type: String, required: true },
   dateTo: { type: String, required: true },
@@ -115,6 +139,7 @@ const emit = defineEmits([
   'update:selectedConnection',
   'update:selectedAgents',
   'update:selectedGroups',
+  'update:selectedSeverities',
   'update:selectedVulns',
   'update:dateFrom',
   'update:dateTo',
@@ -125,6 +150,7 @@ const emit = defineEmits([
 const agentsWrapRef = ref(null)
 const vulnsWrapRef = ref(null)
 const groupsWrapRef = ref(null)
+const severitiesWrapRef = ref(null)
 
 const connectionModel = computed({
   get: () => props.selectedConnection,
@@ -146,6 +172,11 @@ const selectedGroupsModel = computed({
   set: value => emit('update:selectedGroups', value)
 })
 
+const selectedSeveritiesModel = computed({
+  get: () => props.selectedSeverities,
+  set: value => emit('update:selectedSeverities', value)
+})
+
 const dateFromModel = computed({
   get: () => props.dateFrom,
   set: value => emit('update:dateFrom', value)
@@ -156,23 +187,12 @@ const dateToModel = computed({
   set: value => emit('update:dateTo', value)
 })
 
-const search = reactive({ agent: '', vuln: '', group: '' })
-const dropdowns = reactive({ agents: false, vulns: false, groups: false })
+const search = reactive({ agent: '', vuln: '', group: '', severity: '' })
+const dropdowns = reactive({ agents: false, vulns: false, groups: false, severities: false })
 
 const toggleDropdown = (key) => {
-  // Cierra el otro dropdown si está abierto
-  if (key === 'agents') {
-    dropdowns.vulns = false
-    dropdowns.groups = false
-    dropdowns.agents = !dropdowns.agents
-  } else if (key === 'vulns') {
-    dropdowns.agents = false
-    dropdowns.groups = false
-    dropdowns.vulns = !dropdowns.vulns
-  } else {
-    dropdowns.agents = false
-    dropdowns.vulns = false
-    dropdowns.groups = !dropdowns.groups
+  for (const dropdown of Object.keys(dropdowns)) {
+    dropdowns[dropdown] = dropdown === key ? !dropdowns[dropdown] : false
   }
 }
 
@@ -207,6 +227,16 @@ const clearGroups = () => {
   dropdowns.groups = false
 }
 
+const selectAllSeverities = () => {
+  selectedSeveritiesModel.value = [...props.severityOptions]
+  dropdowns.severities = false
+}
+
+const clearSeverities = () => {
+  selectedSeveritiesModel.value = []
+  dropdowns.severities = false
+}
+
 const filteredAgents = computed(() =>
   props.agentOptions.filter(agent => agent.toLowerCase().includes(search.agent.toLowerCase()))
 )
@@ -219,6 +249,10 @@ const filteredGroups = computed(() =>
   props.groupOptions.filter(group => group.name.toLowerCase().includes(search.group.toLowerCase()))
 )
 
+const filteredSeverities = computed(() =>
+  props.severityOptions.filter(severity => severity.toLowerCase().includes(search.severity.toLowerCase()))
+)
+
 // Detección nativa de clic exterior
 const handleClickOutside = (event) => {
   if (agentsWrapRef.value && !agentsWrapRef.value.contains(event.target)) {
@@ -229,6 +263,9 @@ const handleClickOutside = (event) => {
   }
   if (groupsWrapRef.value && !groupsWrapRef.value.contains(event.target)) {
     dropdowns.groups = false
+  }
+  if (severitiesWrapRef.value && !severitiesWrapRef.value.contains(event.target)) {
+    dropdowns.severities = false
   }
 }
 
@@ -250,7 +287,7 @@ onBeforeUnmount(() => {
 
 .filter-row { 
   display: grid; 
-  grid-template-columns: 1.2fr 1fr 1fr 1fr 1.6fr auto;
+  grid-template-columns: 1.2fr 1fr 1fr 1fr 1fr 1.6fr auto;
   align-items: stretch; 
 }
 

@@ -146,7 +146,7 @@ def test_records_without_groups_returns_empty(client, db_session):
     _as(SimpleNamespace(id=99, role="user"))
 
     data = client.get(f"/timeline/cache/{conn.id}/records").json()
-    assert data == {"items": [], "total": 0, "skip": 0, "limit": 500, "source": "database"}
+    assert data == {"items": [], "total": 0, "skip": 0, "limit": 500, "source": "database", "sync_at": None}
 
 
 def test_records_reads_from_database_and_paginates(client, db_session):
@@ -199,7 +199,7 @@ def test_options_returns_agents_and_cves(client, db_session):
     _as(ADMIN)
 
     data = client.get(f"/timeline/cache/{conn.id}/options").json()
-    assert data == {"agents": ["alpha", "beta"], "vulnerabilities": ["CVE-A", "CVE-B"], "groups": []}
+    assert data == {"agents": ["alpha", "beta"], "vulnerabilities": ["CVE-A", "CVE-B"], "groups": [], "severities": []}
 
 
 def test_options_without_groups_returns_empty(client, db_session):
@@ -208,7 +208,7 @@ def test_options_without_groups_returns_empty(client, db_session):
     _as(SimpleNamespace(id=99, role="user"))
 
     data = client.get(f"/timeline/cache/{conn.id}/options").json()
-    assert data == {"agents": [], "vulnerabilities": [], "groups": []}
+    assert data == {"agents": [], "vulnerabilities": [], "groups": [], "severities": []}
 
 
 def test_records_can_be_filtered_by_group_in_database(client, db_session):
@@ -230,6 +230,21 @@ def test_records_can_be_filtered_by_group_in_database(client, db_session):
 
     options = client.get(f"/timeline/cache/{conn.id}/options").json()
     assert options["groups"] == [{"id": group.id, "name": "infra"}]
+
+
+def test_records_can_be_filtered_by_severity_in_database(client, db_session):
+    conn = _connection(db_session)
+    high = _vuln(db_session, conn, cve="CVE-HIGH")
+    high.severity = "High"
+    critical = _vuln(db_session, conn, cve="CVE-CRITICAL", version="2")
+    critical.severity = "Critical"
+    db_session.commit()
+    _as(ADMIN)
+
+    data = client.get(f"/timeline/cache/{conn.id}/records?severities=High").json()
+    assert data["total"] == 1
+    assert [item["id"] for item in data["items"]] == [high.id]
+    assert client.get(f"/timeline/cache/{conn.id}/options").json()["severities"] == ["Critical", "High"]
 
 
 # --- copia en segundo plano ---------------------------------------------

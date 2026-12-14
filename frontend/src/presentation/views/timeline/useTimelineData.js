@@ -56,20 +56,22 @@ const getPageProgress = (pageLength, dataLength, expectedTotal) => {
   }
 }
 
-const fetchVulnerabilityPages = async (connectionId, startSkip, groupIds, onProgress) => {
+const fetchVulnerabilityPages = async (connectionId, startSkip, groupIds, severities, onProgress) => {
   const data = []
   let skip = startSkip
   let expectedTotal = null
+  let syncAt = null
   let truncatedWithoutTotal = false
 
   for (let pageIndex = 0; pageIndex < API_PAGES_PER_BATCH; pageIndex += 1) {
-    const response = await timelineService.getPage(connectionId, skip, LIMIT, groupIds)
+    const response = await timelineService.getPage(connectionId, skip, LIMIT, groupIds, severities)
     const body = response.data
+    syncAt = body?.sync_at || syncAt
     const page = Array.isArray(body) ? body : Array.isArray(body?.items) ? body.items : []
     const parsedTotal = Number(body?.total ?? response.headers?.['x-total-count'] ?? response.headers?.['X-Total-Count'])
     if (Number.isFinite(parsedTotal) && parsedTotal >= 0) expectedTotal = parsedTotal
 
-    data.push(...page)
+    data.push(...page.map(item => syncAt ? { ...item, connection_sync_at: syncAt } : item))
     skip += page.length
     onProgress?.(skip, expectedTotal)
 
@@ -82,6 +84,7 @@ const fetchVulnerabilityPages = async (connectionId, startSkip, groupIds, onProg
     data,
     nextSkip: skip,
     total: expectedTotal,
+    syncAt,
     done: expectedTotal !== null ? skip >= expectedTotal : data.length < API_PAGES_PER_BATCH * LIMIT,
     truncated: truncatedWithoutTotal
   }
@@ -90,6 +93,7 @@ const fetchVulnerabilityPages = async (connectionId, startSkip, groupIds, onProg
 export default function useTimelineData({
   selectedConnection,
   selectedGroups,
+  selectedSeverities,
   selectedAgents,
   selectedVulns,
   dateFrom,
@@ -363,7 +367,7 @@ export default function useTimelineData({
 
   const fetchConnectionVulns = async ({ force = false, next = false } = {}) => {
     const connectionId = selectedConnection.value
-    const connectionKey = `${connectionId}|${(selectedGroups?.value || []).map(String).sort().join(',')}`
+    const connectionKey = `${connectionId}|${(selectedGroups?.value || []).map(String).sort().join(',')}|${(selectedSeverities?.value || []).slice().sort().join(',')}`
 
     if (!connectionId) return []
 
@@ -390,12 +394,13 @@ export default function useTimelineData({
     const loadPromise = (async () => {
       try {
         const groupIds = selectedGroups?.value || []
-        const { data, nextSkip: pageSkip, total, done, truncated } = await fetchVulnerabilityPages(connectionId, nextSkip, groupIds, (loaded, total) => {
+        const severities = selectedSeverities?.value || []
+        const { data, nextSkip: pageSkip, total, done, truncated } = await fetchVulnerabilityPages(connectionId, nextSkip, groupIds, severities, (loaded, total) => {
           loadingMessage.value = total
             ? `Descargando ${loaded.toLocaleString('es-CL')} de ${total.toLocaleString('es-CL')} vulnerabilidades…`
             : `Descargando ${loaded.toLocaleString('es-CL')} vulnerabilidades…`
         })
-        const currentKey = `${selectedConnection.value}|${(selectedGroups?.value || []).map(String).sort().join(',')}`
+        const currentKey = `${selectedConnection.value}|${(selectedGroups?.value || []).map(String).sort().join(',')}|${(selectedSeverities?.value || []).slice().sort().join(',')}`
         if (currentKey === connectionKey) {
           connectionData.value = [...connectionData.value, ...data]
           cachedConnectionId.value = connectionKey

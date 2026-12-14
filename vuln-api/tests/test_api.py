@@ -540,6 +540,11 @@ def test_new_vuln_creates_detected_history(mock_fetch, client, db_session):
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=_get_headers(client))
     actions = [h.action for h in db_session.query(VulnerabilityHistory).all()]
     assert "DETECTED" in actions
+    detected_event = db_session.query(VulnerabilityHistory).filter_by(action="DETECTED").first()
+    vuln = db_session.query(WazuhVulnerability).first()
+    db_session.refresh(conn)
+    assert detected_event.timestamp.replace(microsecond=0) == vuln.first_seen.replace(microsecond=0)
+    assert conn.last_sync_at is not None
 
 
 @patch("app.routers.connectionsRouter.fetch_all_vulns")
@@ -580,6 +585,9 @@ def test_vuln_resolved_when_absent_from_payload(mock_fetch, client, db_session):
     client.post(f"/wazuh-connections/{conn.id}/sync", headers=headers)
     vuln = db_session.query(WazuhVulnerability).first()
     assert vuln.status == "RESOLVED"
+    resolved_at = db_session.query(VulnerabilityHistory).filter_by(action="RESOLVED").first().timestamp
+    db_session.refresh(conn)
+    assert resolved_at == conn.last_sync_at
 
 
 @patch("app.routers.connectionsRouter.fetch_all_vulns")

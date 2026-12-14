@@ -64,7 +64,7 @@
                 class="state-segment"
                 :class="span.state"
                 :style="{ left: `${span.left}%`, width: `${span.width}%` }"
-                :title="span.state === 'active' ? 'Activo / pendiente' : 'Resuelto'"
+                :title="span.state === 'detected' ? 'Pendiente (DETECTED)' : span.state === 'reopened' ? 'Activo (REOPENED)' : 'Resuelto (RESOLVED)'"
               />
               <button
                 v-for="(event, eventIndex) in row.eventMarkers || []"
@@ -283,7 +283,8 @@ const stageStyle = computed(() => ({
   border-radius: 3px;
 }
 
-.state-segment.active { background-color: #f59e0b; }
+.state-segment.detected { background-color: #ef4444; }
+.state-segment.reopened { background-color: #f59e0b; }
 .state-segment.resolved { background-color: #22c55e; }
 
 .event-marker {

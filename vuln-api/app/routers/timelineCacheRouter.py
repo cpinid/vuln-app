@@ -241,15 +241,19 @@ def get_cache_records(
     skip: int = Query(0, ge=0),
     limit: int = Query(500, ge=1, le=500),
     group_ids: list[int] = Query(default=[]),
+    severities: list[str] = Query(default=[]),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not db.query(WazuhConnection.id).filter_by(id=connection_id).first():
+    connection = db.query(WazuhConnection).filter_by(id=connection_id).first()
+    if not connection:
         raise HTTPException(status_code=404, detail="Conexión no encontrada")
     source_query = _scoped_source_query(db, connection_id, current_user)
     if source_query is None:
-        return {"items": [], "total": 0, "skip": skip, "limit": limit, "source": "database"}
+        return {"items": [], "total": 0, "skip": skip, "limit": limit, "source": "database", "sync_at": _iso(connection.last_sync_at)}
     source_query = _apply_selected_groups(source_query, db, connection_id, current_user, group_ids)
+    if severities:
+        source_query = source_query.filter(WazuhVulnerability.severity.in_(severities))
     total = source_query.count()
     cached_total = db.query(TimelineCacheRecord.id).filter_by(connection_id=connection_id).count()
     if cached_total >= db.query(WazuhVulnerability.id).filter_by(connection_id=connection_id).count() and cached_total:
@@ -265,7 +269,7 @@ def get_cache_records(
             .order_by(WazuhVulnerability.id).offset(skip).limit(limit).all()
         items = [_record_payload(row) for row in page]
         source = "database"
-    return {"items": items, "total": total, "skip": skip, "limit": limit, "source": source}
+    return {"items": items, "total": total, "skip": skip, "limit": limit, "source": source, "sync_at": _iso(connection.last_sync_at)}
 
 
 @router.get("/{connection_id}/options")
@@ -278,9 +282,10 @@ def get_filter_options(
         raise HTTPException(status_code=404, detail="Conexión no encontrada")
     query = _scoped_source_query(db, connection_id, current_user)
     if query is None:
-        return {"agents": [], "vulnerabilities": [], "groups": []}
+        return {"agents": [], "vulnerabilities": [], "groups": [], "severities": []}
     agents = [row[0] for row in query.with_entities(WazuhVulnerability.agent_name).distinct().filter(WazuhVulnerability.agent_name.isnot(None)).order_by(WazuhVulnerability.agent_name).all()]
     cves = [row[0] for row in query.with_entities(WazuhVulnerability.cve_id).distinct().order_by(WazuhVulnerability.cve_id).all()]
+    severities = [row[0] for row in query.with_entities(WazuhVulnerability.severity).distinct().filter(WazuhVulnerability.severity.isnot(None)).order_by(WazuhVulnerability.severity).all()]
     groups_query = db.query(WazuhGroup.id, WazuhGroup.group_name).filter(
         WazuhGroup.connection_id == connection_id,
         WazuhGroup.deleted.is_(False),
@@ -290,4 +295,4 @@ def get_filter_options(
             UserGroups.user_id == current_user.id
         )
     groups = [{"id": group_id, "name": name} for group_id, name in groups_query.order_by(WazuhGroup.group_name).distinct().all()]
-    return {"agents": agents, "vulnerabilities": cves, "groups": groups}
+    return {"agents": agents, "vulnerabilities": cves, "groups": groups, "severities": severities}

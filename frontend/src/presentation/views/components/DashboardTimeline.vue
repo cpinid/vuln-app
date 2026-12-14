@@ -11,10 +11,12 @@
       :connections="connections"
       :agent-options="agentOptions"
       :group-options="groupOptions"
+      :severity-options="severityOptions"
       :vuln-options="vulnOptions"
       :selected-connection="selectedConnection"
       :selected-agents="selectedAgents"
       :selected-groups="selectedGroups"
+      :selected-severities="selectedSeverities"
       :selected-vulns="selectedVulns"
       :date-from="dateFrom"
       :date-to="dateTo"
@@ -22,6 +24,7 @@
       @update:selected-connection="selectedConnection = $event"
       @update:selected-agents="selectedAgents = $event"
       @update:selected-groups="onGroupsChange"
+      @update:selected-severities="onSeveritiesChange"
       @update:selected-vulns="selectedVulns = $event"
       @update:date-from="dateFrom = $event"
       @update:date-to="dateTo = $event"
@@ -100,9 +103,11 @@ const props = defineProps({
 const selectedConnection = ref('')
 const selectedAgents = ref([])
 const selectedGroups = ref([])
+const selectedSeverities = ref([])
 const selectedVulns = ref([])
 const agentOptions = ref([])
 const groupOptions = ref([])
+const severityOptions = ref([])
 const vulnOptions = ref([])
 const optionsLoadedFor = ref('')
 const today = new Date()
@@ -134,6 +139,7 @@ const {
 } = useTimelineData({
   selectedConnection,
   selectedGroups,
+  selectedSeverities,
   selectedAgents,
   selectedVulns,
   dateFrom,
@@ -150,18 +156,19 @@ const displayYear = computed(() => {
 const visibleSlots = computed(() => timelineSlots.value.slice(-30))
 
 const getTimelineEvents = vuln => {
-  const events = (vuln.historySorted || []).flatMap(item => {
+  const history = vuln.historySorted || []
+  const events = history.flatMap(item => {
     const ms = new Date(item.timestamp).getTime()
-    const isTimelineAction = ['DETECTED', 'REOPENED', 'RESOLVED'].includes(item.action)
+    const isTimelineAction = ['REOPENED', 'RESOLVED'].includes(item.action)
     return ms >= Date.UTC(2000, 0, 1) && ms <= Date.now() + 86400000 && isTimelineAction
       ? [{ ms, action: item.action, at: item.timestamp, estimated: false }]
       : []
   })
 
-  const hasDetection = events.some(event => event.action === 'DETECTED')
-  const firstSeen = vuln.first_seen || vuln.detected_at
+  const historicalDetection = history.find(item => item.action === 'DETECTED')?.timestamp
+  const firstSeen = vuln.first_seen || historicalDetection || vuln.detected_at
   const firstSeenMs = new Date(firstSeen).getTime()
-  if (!hasDetection && firstSeenMs >= Date.UTC(2000, 0, 1) && firstSeenMs <= Date.now() + 86400000) {
+  if (firstSeenMs >= Date.UTC(2000, 0, 1) && firstSeenMs <= Date.now() + 86400000) {
     events.push({ ms: firstSeenMs, action: 'DETECTED', at: firstSeen, estimated: false })
   }
 
@@ -181,19 +188,25 @@ const formatEventDate = value => new Intl.DateTimeFormat('es-CL', {
 const createTimelineRow = (vuln, yearStart, yearEnd) => {
   const events = getTimelineEvents(vuln)
   if (!events.length || yearStart > yearEnd) return null
+  const sourceSyncMs = new Date(vuln.connection_sync_at).getTime()
+  const lastSeenMs = new Date(vuln.last_seen).getTime()
+  const fallbackEndMs = vuln.status === 'ACTIVE' ? lastSeenMs : (events.at(-1)?.ms || lastSeenMs)
+  const observedEndMs = Number.isFinite(sourceSyncMs) ? sourceSyncMs : fallbackEndMs
+  const rangeEndMs = Math.min(yearEnd, Number.isFinite(observedEndMs) ? observedEndMs : yearEnd)
+  if (rangeEndMs < yearStart) return null
   const yearDuration = yearEnd - yearStart
   let state = null
   let cursor = yearStart
   const spans = []
   const markers = []
-  const stateFor = action => ['DETECTED', 'REOPENED'].includes(action) ? 'active' : 'resolved'
+  const stateFor = action => action === 'DETECTED' ? 'detected' : action === 'REOPENED' ? 'reopened' : 'resolved'
 
   events.forEach(event => {
     if (event.ms < yearStart) {
       state = stateFor(event.action)
       return
     }
-    if (event.ms > yearEnd) return
+    if (event.ms > rangeEndMs) return
     if (state && event.ms > cursor) {
       spans.push({
         state,
@@ -210,18 +223,17 @@ const createTimelineRow = (vuln, yearStart, yearEnd) => {
       label: event.action === 'DETECTED' ? 'PENDIENTE' : event.action === 'REOPENED' ? 'ACTIVO' : 'RESUELTO',
       details: [{
         ...vuln,
-        status: state === 'active' ? 'ACTIVE' : 'RESOLVED',
+        status: state === 'resolved' ? 'RESOLVED' : 'ACTIVE',
         timeline_event_at: event.at,
         timeline_event_label: event.estimated ? 'RESOLVED_ESTIMATED' : event.action
       }]
     })
   })
-  if (!markers.length && state === 'resolved') return null
-  if (state && cursor < yearEnd) {
+  if (state && cursor < rangeEndMs) {
     spans.push({
       state,
       left: ((cursor - yearStart) / yearDuration) * 100,
-      width: ((yearEnd - cursor) / yearDuration) * 100
+      width: ((rangeEndMs - cursor) / yearDuration) * 100
     })
   }
   if (!spans.length && !markers.length) return null
@@ -274,9 +286,11 @@ const yearLabel = computed(() => {
 const onConnectionChange = async () => {
   selectedAgents.value = []
   selectedGroups.value = []
+  selectedSeverities.value = []
   selectedVulns.value = []
   agentOptions.value = []
   groupOptions.value = []
+  severityOptions.value = []
   vulnOptions.value = []
   optionsLoadedFor.value = ''
   errorMessage.value = ''
@@ -288,6 +302,7 @@ const onConnectionChange = async () => {
       agentOptions.value = options.data.agents || []
       vulnOptions.value = options.data.vulnerabilities || []
       groupOptions.value = options.data.groups || []
+      severityOptions.value = options.data.severities || []
       optionsLoadedFor.value = String(selectedConnection.value)
     } catch (error) {
       errorMessage.value = error.message || 'No se pudieron cargar los grupos disponibles.'
@@ -297,6 +312,12 @@ const onConnectionChange = async () => {
 
 const onGroupsChange = groupIds => {
   selectedGroups.value = groupIds
+  timelinePage.value = 1
+  invalidateCache()
+}
+
+const onSeveritiesChange = severities => {
+  selectedSeverities.value = severities
   timelinePage.value = 1
   invalidateCache()
 }
@@ -318,6 +339,7 @@ const buildTimeline = async () => {
       agentOptions.value = options.data.agents || []
       vulnOptions.value = options.data.vulnerabilities || []
       groupOptions.value = options.data.groups || []
+      severityOptions.value = options.data.severities || []
       optionsLoadedFor.value = String(selectedConnection.value)
     }
     if (cacheUpdating) warningMessage.value = 'Verificación de Wazuh y actualización de la caché en segundo plano; la vista carga por bloques desde la base de datos.'
